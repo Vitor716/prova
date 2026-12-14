@@ -1,17 +1,20 @@
 name: testes
 on:
-  push: { branches: [main] }
+  push: { branches: [main, rust] }
   pull_request:
 permissions: { contents: read }
 jobs:
   testes:
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-latest, windows-latest], node: [20, 22] }
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # O contêiner do GitHub não permite o isolamento do Chrome no Linux.
+      PROVA_SEM_SANDBOX: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "${{ matrix.node }}" }
-      - run: npm ci
-      - run: npm test
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --release --all-targets --locked -- -D warnings
+      - run: cargo test --release --locked

@@ -1,0 +1,13 @@
+# prova
+
+> Ferramenta MCP e de terminal que prova regras de negócio (RN-xx) por fora da aplicação, pela tela e pela API, com evidência. A IA escreve os cenários uma vez; rodar de novo não gasta token. Três ferramentas: regras, tela, provar.
+
+## Usar
+- [README, seção "Se você é um agente de IA"](README.md): ordem das chamadas, exemplo completo e como ler a resposta
+- [Formato dos cenários](docs/cenarios.md): passos, conferências e dados gerados
+- [prova.yaml](docs/configuracao.md): endereços, login, blocos e opções
+- [Módulos](docs/modulos.md): stress, responsivo e como criar o seu
+
+## Desenvolver
+- [AGENTS.md](AGENTS.md): comandos, mapa do código e o que não pode quebrar
+- [Validação](validacao/README.md): 46 cenários em projetos públicos, com gabarito
