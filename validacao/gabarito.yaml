@@ -1,0 +1,53 @@
+# O que cada cenário deve dar, decidido antes de rodar, lendo a documentação e chamando a aplicação com curl.
+# intermitente: a aplicação ora cumpre, ora não; a prova pode passar ou acusar "falha intermitente".
+# passa: a aplicação cumpre a regra. falha: a aplicação quebra a regra, e a prova tem que acusar.
+json-server:
+  RN-01 mais de 100: passa
+  RN-02 ids 1 e 3: falha # devolve lista vazia, apesar do exemplo no README
+  RN-03 do mais visto ao menos visto: passa
+  RN-04 primeira página de 2: passa
+  RN-05 página 0: passa
+  RN-05 página 99: passa
+  RN-06 post 1 com comentários: passa
+  RN-07 sem id: passa
+  RN-08 post com um comentário: intermitente # ver README: a gravação às vezes se perde
+  RN-09 chave sem aspas: falha # 500
+  RNF-01 20 pessoas lendo: passa
+httpbin:
+  RN-01 acento, número, lista e vazio: passa
+  RN-02 dois campos: passa
+  RN-03 sem login: passa
+  RN-03 com login: passa
+  RN-04 204, 404 e 503: passa
+  RN-05 vai para /get: passa
+  RN-06 mesmo ETag: passa
+  RN-07 gzip, deflate e brotli: passa
+  RN-08 formato: passa
+  RN-09 2 segundos: passa
+  RNF-01 limite de 500 ms numa rota de 1 s: falha # de propósito
+petclinic:
+  RN-01 dados completos: passa
+  RN-02 telefone 123: passa
+  RN-03 sobrenome inexistente: passa
+  RN-04 mesmo nome: passa
+  RN-05 daqui a 10 dias: passa
+  RN-06 ontem: passa
+  RN-06 ontem, sem passar pela tela: passa
+  RN-07 dono 999999: falha # 500
+  RN-08 todos: passa
+  RNF-01 início: passa
+  RNF-01 cadastro de dono: passa
+  RNF-01 lista de donos: falha # a tabela passa 161 px da borda no celular
+juice-shop:
+  RN-01 pede admin: falha # desafio Admin Registration
+  RN-02 senha vazia: falha # desafio Empty User Registration
+  RN-03 repetição diferente: falha # desafio Repetitive Registration
+  RN-04 A olha a cesta de B: falha # desafio View Basket
+  RN-05 avaliação com e-mail alheio: falha # desafio Forged Review
+  RN-06 nota 0: falha # desafio Zero Stars
+  RN-07 pasta /ftp: falha # desafio Confidential Document
+  RN-08 senha errada na tela: passa
+  RN-09 sem login: passa
+  RN-10 dez ao mesmo tempo: passa
+  RN-11 apple: passa
+  RNF-01 entrada: passa # medido por fora: a caixa dos campos tem 56 px de altura

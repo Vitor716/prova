@@ -1,0 +1,43 @@
+- regra: RN-01
+  cenario: acento, número, lista e vazio
+  quando: [{ api: POST /post, corpo: { nome: "José & Cia", total: 10.5, itens: [1, "dois"], vazio: null } }]
+  entao: [{ resposta: { status: 200, em: json, contem: { nome: "José & Cia", total: 10.5, itens: [1, "dois"], vazio: null } } }]
+- regra: RN-02
+  cenario: dois campos
+  quando: [{ api: POST /post, formulario: { nome: Ana, idade: "30" } }]
+  entao: [{ resposta: { em: form, contem: { nome: Ana, idade: "30" } } }]
+- regra: RN-03
+  cenario: sem login
+  quando: [{ api: GET /basic-auth/ana/teste }]
+  entao: [{ resposta: { status: 401 } }]
+- regra: RN-03
+  cenario: com login
+  quando: [{ api: GET /basic-auth/ana/teste, cabecalhos: { Authorization: Basic YW5hOnRlc3Rl } }]
+  entao: [{ resposta: { status: 200, contem: { user: ana } } }]
+- regra: RN-04
+  cenario: 204, 404 e 503
+  quando: [{ api: GET /status/204 }]
+  entao: [{ resposta: { status: 204 } }, { api: GET /status/404, status: 404 }, { api: GET /status/503, status: 503 }]
+- regra: RN-05
+  cenario: vai para /get
+  quando: [{ api: "GET /redirect-to?url=/get" }]
+  entao: [{ resposta: { status: 302, cabecalhos_recebidos: { Location: /get } } }]
+- regra: RN-06
+  cenario: mesmo ETag
+  quando: [{ api: GET /etag/abc, cabecalhos: { If-None-Match: abc } }]
+  entao: [{ resposta: { status: 304 } }]
+- regra: RN-07
+  cenario: gzip, deflate e brotli
+  quando: [{ api: GET /gzip }]
+  entao: [{ resposta: { contem: { gzipped: true } } }, { api: GET /deflate, contem: { deflated: true } }, { api: GET /brotli, contem: { brotli: true } }]
+- regra: RN-08
+  cenario: formato
+  quando: [{ api: GET /uuid }]
+  entao: [{ resposta: { status: 200, contem: { uuid: <uuid> } } }]
+- regra: RN-09
+  cenario: 2 segundos
+  quando: [{ api: GET /delay/2 }]
+  entao: [{ resposta: { status: 200 } }]
+- regra: RNF-01
+  cenario: limite de 500 ms numa rota de 1 s
+  stress: { api: GET /delay/1, pessoas: 5, vezes: 10, p95: 500 }

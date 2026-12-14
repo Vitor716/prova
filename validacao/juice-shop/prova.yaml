@@ -1,0 +1,12 @@
+nome: juice-shop
+tela: http://127.0.0.1:19002
+api: http://127.0.0.1:19002
+blocos:
+  cliente:
+    dados: { email: cliente-######@lab.test }
+    passos:
+      - api: POST /api/Users
+        corpo: { email: "{{email}}", password: Teste-123!, passwordRepeat: Teste-123! }
+      - api: POST /rest/user/login
+        corpo: { email: "{{email}}", password: Teste-123! }
+      - guardar: { token: authentication.token, cesta: authentication.bid }

@@ -1,0 +1,10 @@
+node_modules/
+.env
+
+# Saídas de cada execução
+*-provas/
+*-provas.md
+prova-painel.html
+!exemplo/LOJA-7-provas/
+!exemplo/LOJA-7-provas.md
+!exemplo/prova-painel.html
