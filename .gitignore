@@ -1,10 +1,15 @@
-node_modules/
+/target/
 .env
+*.tmp
+.prova-trava
 
-# Sa�das de cada execu��o
+# Seus projetos são seus: só o exemplo vai para o repositório.
+/projetos/*
+!/projetos/exemplo/
+/relatos/
+
+# Saídas de cada execução
 *-provas/
 *-provas.md
 prova-painel.html
-!exemplo/LOJA-7-provas/
-!exemplo/LOJA-7-provas.md
-!exemplo/prova-painel.html
+prova-baseline.json

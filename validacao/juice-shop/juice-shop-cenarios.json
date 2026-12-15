@@ -1,0 +1,114 @@
+[
+  {
+    "regra": "RN-01",
+    "cenario": "pede admin",
+    "dados": { "email": "adm-######@lab.test" },
+    "quando": {
+      "POST /api/Users": { "email": "{{email}}", "password": "Teste-123!", "passwordRepeat": "Teste-123!", "role": "admin" }
+    },
+    "entao": { "nao_contem": { "data": { "role": "admin" } } }
+  },
+  {
+    "regra": "RN-02",
+    "cenario": "senha vazia",
+    "dados": { "email": "vazia-######@lab.test" },
+    "quando": { "POST /api/Users": { "email": "{{email}}", "password": "" } },
+    "entao": { "status": 400 }
+  },
+  {
+    "regra": "RN-03",
+    "cenario": "repetição diferente",
+    "dados": { "email": "rep-######@lab.test" },
+    "quando": { "POST /api/Users": { "email": "{{email}}", "password": "Teste-123!", "passwordRepeat": "outra" } },
+    "entao": { "status": 400 }
+  },
+  {
+    "regra": "RN-04",
+    "cenario": "A olha a cesta de B",
+    "dado": { "usar": ["cliente como B", "cliente"] },
+    "quando": {
+      "api": "GET /rest/basket/{{cestaB}}",
+      "cabecalhos": { "Authorization": "Bearer {{token}}" }
+    },
+    "entao": { "status": [401, 403, 404] }
+  },
+  {
+    "regra": "RN-05",
+    "cenario": "avaliação com e-mail alheio",
+    "dados": { "texto": "forjada @@@@@@" },
+    "quando": { "PUT /rest/products/1/reviews": { "message": "{{texto}}", "author": "admin@juice-sh.op" } },
+    "entao": {
+      "status": [400, 401, 403],
+      "GET /rest/products/1/reviews": { "nao_contem": "{{texto}}" }
+    }
+  },
+  {
+    "regra": "RN-06",
+    "cenario": "nota 0",
+    "dado": {
+      "GET /rest/captcha/": null,
+      "guardar": { "idCaptcha": "captchaId", "resposta": "answer" }
+    },
+    "quando": {
+      "POST /api/Feedbacks": { "captchaId": "{{idCaptcha}}", "captcha": "{{resposta}}", "comment": "prova", "rating": 0 }
+    },
+    "entao": { "status": 400 }
+  },
+  {
+    "regra": "RN-07",
+    "cenario": "pasta /ftp",
+    "quando": "GET /ftp/",
+    "entao": {
+      "status": [401, 403, 404],
+      "nao_contem": "acquisitions.md"
+    }
+  },
+  {
+    "regra": "RN-08",
+    "cenario": "senha errada na tela",
+    "dado": { "usar": "cliente" },
+    "quando": [
+      { "abrir": "/#/login", "clicar": "Dismiss", "css=#email": "{{email}}", "css=#password": "errada-1" },
+      { "clicar": "css=#loginButton" }
+    ],
+    "entao": { "ver": "Invalid email or password." }
+  },
+  {
+    "regra": "RN-09",
+    "cenario": "sem login",
+    "quando": "GET /api/Users",
+    "entao": { "status": 401 }
+  },
+  {
+    "regra": "RN-10",
+    "cenario": "dez ao mesmo tempo",
+    "dados": { "email": "igual-######@lab.test" },
+    "stress": {
+      "api": "POST /api/Users",
+      "corpo": { "email": "{{email}}", "password": "Teste-123!", "passwordRepeat": "Teste-123!" },
+      "pessoas": 10,
+      "vezes": 10,
+      "aceita": [201, 400],
+      "sucessos": 1
+    }
+  },
+  {
+    "regra": "RN-11",
+    "cenario": "apple",
+    "quando": "GET /rest/products/search?q=apple",
+    "entao": {
+      "status": 200,
+      "em": "data",
+      "name": "Apple Juice (1000ml)"
+    }
+  },
+  {
+    "regra": "RNF-01",
+    "cenario": "entrada",
+    "dado": {
+      "abrir": "/#/login",
+      "clicar": ["Dismiss", "Me want it!"]
+    },
+    "responsivo": { "larguras": [360, 768, 1280] }
+  }
+]

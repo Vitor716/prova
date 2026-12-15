@@ -1,0 +1,36 @@
+[package]
+name = "prova"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Prova regras de negócio por fora da aplicação: tela, API, stress e responsividade"
+authors = ["Vitor Vieira de Oliveira"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/Vitor716/prova"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+fastrand = "2"
+flate2 = "1"
+httpdate = "1"
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "brotli"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

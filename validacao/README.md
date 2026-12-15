@@ -9,11 +9,11 @@ Uma ferramenta de prova pode errar de dois jeitos: acusar o que está certo ou, 
 | [Spring PetClinic](https://github.com/spring-projects/spring-petclinic) `3be767b` | Formulários e validação em tela | 12 | 12 |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) 19.2.1 | Vulnerável de propósito, com a lista dos defeitos publicada | 12 | 12 |
 
-Resultado de 14/12/2026, igual em três rodadas seguidas, no Windows 11 com Node 20.
+Resultado de 14/12/2026 com a versão 1.0, em Rust, no Windows 11. A 0.3, em Node, deu o mesmo.
 
 ## O que estava errado na prova e foi corrigido
 
-A primeira rodada teve 5 divergências. As duas primeiras são as graves: a regra passou sem ter sido testada.
+A primeira rodada, ainda na versão 0.3, teve 5 divergências. As duas primeiras são as graves: a regra passou sem ter sido testada.
 
 | O que aconteceu | Correção |
 |---|---|
@@ -50,8 +50,8 @@ Suba cada projeto do zero, nas portas abaixo, e rode da raiz do repositório:
 ```
 
 ```powershell
-node src/cli.mjs rodar validacao
-node validacao/conferir.mjs
+prova rodar validacao
+cargo test --release --test gabarito -- --ignored --nocapture
 ```
 
-O primeiro comando sai com `1`, porque os projetos têm defeitos. O segundo sai com `0` se a prova concordou com o gabarito em tudo.
+O primeiro comando sai com `1`, porque os projetos têm defeitos. O segundo passa se a prova concordou com o gabarito em tudo.

@@ -1,0 +1,99 @@
+[
+  {
+    "regra": "RN-01",
+    "cenario": "acento, número, lista e vazio",
+    "quando": { "POST /post": { "nome": "José & Cia", "total": 10.5, "itens": [1, "dois"], "vazio": null } },
+    "entao": {
+      "status": 200,
+      "em": "json",
+      "nome": "José & Cia",
+      "total": 10.5,
+      "itens": [1, "dois"],
+      "vazio": null
+    }
+  },
+  {
+    "regra": "RN-02",
+    "cenario": "dois campos",
+    "quando": {
+      "api": "POST /post",
+      "formulario": { "nome": "Ana", "idade": "30" }
+    },
+    "entao": { "em": "form", "nome": "Ana", "idade": "30" }
+  },
+  {
+    "regra": "RN-03",
+    "cenario": "sem login",
+    "quando": "GET /basic-auth/ana/teste",
+    "entao": { "status": 401 }
+  },
+  {
+    "regra": "RN-03",
+    "cenario": "com login",
+    "quando": {
+      "api": "GET /basic-auth/ana/teste",
+      "cabecalhos": { "Authorization": "Basic YW5hOnRlc3Rl" }
+    },
+    "entao": { "status": 200, "user": "ana" }
+  },
+  {
+    "regra": "RN-04",
+    "cenario": "204, 404 e 503",
+    "quando": "GET /status/204",
+    "entao": {
+      "status": 204,
+      "GET /status/404": 404,
+      "GET /status/503": 503
+    }
+  },
+  {
+    "regra": "RN-05",
+    "cenario": "vai para /get",
+    "quando": "GET /redirect-to?url=/get",
+    "entao": {
+      "status": 302,
+      "cabecalhos_recebidos": { "Location": "/get" }
+    }
+  },
+  {
+    "regra": "RN-06",
+    "cenario": "mesmo ETag",
+    "quando": {
+      "api": "GET /etag/abc",
+      "cabecalhos": { "If-None-Match": "abc" }
+    },
+    "entao": { "status": 304 }
+  },
+  {
+    "regra": "RN-07",
+    "cenario": "gzip, deflate e brotli",
+    "quando": "GET /gzip",
+    "entao": {
+      "gzipped": true,
+      "GET /deflate": { "deflated": true },
+      "GET /brotli": { "brotli": true }
+    }
+  },
+  {
+    "regra": "RN-08",
+    "cenario": "formato",
+    "quando": "GET /uuid",
+    "entao": { "status": 200, "uuid": "<uuid>" }
+  },
+  {
+    "regra": "RN-09",
+    "cenario": "2 segundos",
+    "quando": "GET /delay/2",
+    "entao": { "status": 200 }
+  },
+  {
+    "regra": "RNF-01",
+    "cenario": "limite de 500 ms numa rota de 1 s",
+    "stress": {
+      "api": "GET /delay/1",
+      "pessoas": 5,
+      "vezes": 10,
+      "p95": 500
+    }
+  }
+]

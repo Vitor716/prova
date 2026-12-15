@@ -1,0 +1,31 @@
+name: publicar
+# Ao criar uma tag v1.2.3, testa, compila e anexa os programas prontos à versão.
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: write }
+jobs:
+  programa:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, alvo: x86_64-pc-windows-msvc, sufixo: windows-x64.exe, programa: prova.exe }
+          - { os: ubuntu-latest, alvo: x86_64-unknown-linux-gnu, sufixo: linux-x64, programa: prova }
+          - { os: macos-latest, alvo: aarch64-apple-darwin, sufixo: macos-arm64, programa: prova }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PROVA_SEM_SANDBOX: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add ${{ matrix.alvo }}
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked --target ${{ matrix.alvo }}
+      - name: Anexar à versão
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }
+        run: |
+          nome="prova-${{ matrix.sufixo }}"
+          cp "target/${{ matrix.alvo }}/release/${{ matrix.programa }}" "$nome"
+          if command -v sha256sum > /dev/null; then sha256sum "$nome" > "$nome.sha256"; else shasum -a 256 "$nome" > "$nome.sha256"; fi
+          gh release create "$TAG" --title "prova $TAG" --notes "Veja o CHANGELOG." --verify-tag || true
+          gh release upload "$TAG" "$nome" "$nome.sha256" --clobber
