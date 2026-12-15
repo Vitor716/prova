@@ -205,7 +205,7 @@ fn login_por_token_blocos_outra_api_e_cabecalho_retirado() {
         "### RN-01 — a\n- b\n",
         &format!("tela: {a}\napis: {{ outra: \"{a}\" }}\ncabecalhos: {{ Authorization: \"Bearer {{{{token}}}}\" }}\nlogin:\n  - api: POST /auth\n    corpo: {{ quem: ana }}\n  - guardar: {{ token: accessToken }}\nblocos:\n  pessoa:\n    - api: POST outra:/auth\n      corpo: {{ quem: bia }}\n    - guardar: {{ chave: accessToken }}\n"),
     );
-    tem(&MCP.chamar("regras", json!({"entendimento": p.doc()})).0, "{usar:\"pessoa\"} dá {{chave}}");
+    tem(&MCP.chamar("regras", json!({"entendimento": p.doc()})).0, "\"usar\":\"pessoa\" dá {{chave}}");
     passou(&p.um(json!({"dado": [{"usar": "pessoa", "como": "B"}], "quando": [{"api": "GET /eu"}], "entao": [
         {"resposta": {"contem": {"quem": "ana"}}},
         {"api": "GET outra:/eu", "cabecalhos": {"Authorization": "Bearer {{chaveB}}"}, "contem": {"quem": "bia"}},
@@ -482,20 +482,76 @@ fn cenarios_se_somam_e_mudanca_aparece() {
     let c = |nome: &str, s: u16| json!({"regra": "RN-01", "cenario": nome, "quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"status": s}}]});
     p.provar(json!({"cenarios": [c("um", 200)]}));
     passou(&p.provar(json!({"cenarios": [c("dois", 200)]})));
-    let y = p.ler("X-cenarios.yaml");
+    let y = p.ler("X-cenarios.json");
     assert!(y.contains("um") && y.contains("dois"), "{y}");
     // Afrouxar um cenário não passa em silêncio.
     tem(&p.provar(json!({"cenarios": [json!({"regra": "RN-01", "cenario": "um", "quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"status": [200, 404]}}]})]})), "1 cenário alterado");
     passou(&p.provar(json!({"cenarios": [{"regra": "RN-01", "cenario": "dois", "apagar": true}]})));
-    assert!(!p.ler("X-cenarios.yaml").contains("dois"));
+    assert!(!p.ler("X-cenarios.json").contains("dois"));
+}
+
+#[test]
+fn o_jeito_simples_do_comeco_ao_fim() {
+    let p = Projeto::com(
+        "### RN-01 — a\n- b\n",
+        &format!("tela: {}\nespera: 1\nlogin: {{ abrir: /entrar, Senha: \"${{PROVA_SENHA}}\", clicar: Entrar, ver: Painel }}\nblocos:\n  conta: {{ \"POST /auth\": {{ quem: bia }}, guardar: {{ chave: accessToken }} }}\n", *APP),
+    );
+    // Texto, lista e caixa de marcar se escrevem do mesmo jeito.
+    let t = p.provar(json!({"cenarios": [
+        {"regra": "RN-01", "cenario": "tela", "quando": {"abrir": "/tela", "Nome": "Ana", "Cor": "Verde", "Aceito": true}, "entao": {"ver": "aceitou true", "Nome": "Ana", "Cor": "Verde"}},
+        {"regra": "RN-01", "cenario": "api", "dado": {"usar": "conta como B"}, "quando": {"POST /auth": {"quem": "{{chaveB}}"}}, "entao": {"status": 200, "accessToken": "chave-secreta-chave-secreta-bia", "GET /nome": {"nome": "José"}, "GET /nada": 404}},
+        {"regra": "RN-01", "cenario": "curto", "quando": "GET /nome", "entao": {"nome": "José"}},
+    ]}));
+    tem(&t, "✓ 1 de 1 provadas · +3 na baseline");
+    let j = p.ler("X-cenarios.json");
+    tem(&j, r#"      "Cor": "Verde","#);
+    tem(&j, r#"    "quando": "GET /nome","#);
+    // Rodar do arquivo dá o mesmo, e trocar para o jeito comprido não conta como mudança.
+    passou(&p.provar(json!({})));
+    let t = p.provar(json!({"cenarios": [{"regra": "RN-01", "cenario": "curto", "quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"contem": {"nome": "José"}}}]}]}));
+    passou(&t);
+    assert!(!t.contains("alterado"), "{t}");
+    assert_eq!(p.ler("X-cenarios.json"), j);
+    // Um campo errado na resposta falha, não passa em branco.
+    tem(&p.um(json!({"quando": "GET /nome", "entao": {"nome": "Ana"}})), "nome = \"José\"");
+}
+
+/// O leitor de JSON comum guardaria só o último `clicar`, e um passo sumiria sem aviso.
+#[test]
+fn chave_repetida_e_recusada() {
+    let p = Projeto::novo();
+    let c = r#"[{"regra":"RN-01","cenario":"x","quando":{"abrir":"/tela","clicar":"Salvar","Nome":"x","clicar":"Apagar"},"entao":{"ver":"ficou"}}]"#;
+    let aviso = "\"clicar\" aparece duas vezes";
+    tem(&MCP.chamar("provar", json!({"entendimento": p.doc(), "cenarios": c})).0, aviso);
+    let mut filho = programa(&MCP.projetos).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let pedido = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"provar","arguments":{{"entendimento":{},"cenarios":{c}}}}}}}"#, json!(p.doc()));
+    std::io::Write::write_all(&mut filho.stdin.take().unwrap(), (pedido + "\n").as_bytes()).unwrap();
+    tem(&String::from_utf8_lossy(&filho.wait_with_output().unwrap().stdout), "aparece duas vezes");
+    std::fs::write(p.pasta.join("X-cenarios.json"), c).unwrap();
+    tem(&p.provar(json!({})), aviso);
+    // Vírgula sobrando é o erro mais comum de quem escreve à mão, e não muda o sentido.
+    std::fs::write(p.pasta.join("X-cenarios.json"), r#"[{"regra":"RN-01","cenario":"x","quando":"GET /nome","entao":{"nome":"José",},},]"#).unwrap();
+    passou(&p.provar(json!({})));
+}
+
+#[test]
+fn quem_tem_yaml_continua_no_yaml() {
+    let p = Projeto::novo();
+    std::fs::write(p.pasta.join("X-cenarios.yaml"), "- {regra: RN-01, cenario: um, quando: [{api: GET /nome}], entao: [{resposta: {status: 200}}]}").unwrap();
+    passou(&p.provar(json!({"cenarios": [{"regra": "RN-01", "cenario": "dois", "quando": "GET /nome", "entao": {"status": 200}}]})));
+    let y = p.ler("X-cenarios.yaml");
+    assert!(y.contains("cenario: um\n  quando: GET /nome\n  entao:\n    status: 200") && y.contains("dois"), "{y}");
+    assert!(!p.pasta.join("X-cenarios.json").exists());
+    std::fs::write(p.pasta.join("X-cenarios.json"), "[]").unwrap();
+    tem(&p.provar(json!({})), "em .json e em .yaml");
 }
 
 #[test]
 fn bloco_que_chama_a_si_mesmo_nao_derruba() {
     let p = Projeto::com("### RN-01 — a\n- b\n", &format!("api: {}\nblocos:\n  x:\n    - usar: x\n", *APP));
     tem(&p.um(json!({"dado": [{"usar": "x"}], "quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"status": 200}}]})), "chama a si mesmo");
-    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("api: {}\nlogin:\n  - entrar: agora\n", *APP));
-    tem(&p.um(json!({"quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"status": 200}}]})), "prova.yaml login passo 1: ação desconhecida");
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("api: {}\nlogin:\n  - ver: 3\n", *APP));
+    tem(&p.um(json!({"quando": [{"api": "GET /nome"}], "entao": [{"resposta": {"status": 200}}]})), "prova.yaml login passo 1: ver recebe um texto");
 }
 
 #[test]

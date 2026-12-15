@@ -112,7 +112,7 @@ pub mod tela {
             "desabilitado" => format!("{acao} \"{nome}\": está desabilitado na tela"),
             "frente" => format!("{acao} \"{nome}\": outro elemento está na frente ({}); feche o aviso ou a janela antes", r["quem"].as_str().unwrap_or("")),
             "mexendo" => format!("{acao} \"{nome}\": não parou de se mexer em {espera} s"),
-            "use" => format!("\"{nome}\" não é campo de texto; use {}", r["acao"].as_str().unwrap_or("")),
+            "use" => format!("\"{nome}\" é uma caixa de marcar; use {{\"{nome}\":true}}"),
             "arquivo" => format!("\"{nome}\" é um campo de arquivo, que a prova ainda não preenche"),
             "formato" => format!("\"{nome}\" não aceitou o valor; um campo {} recebe o formato do HTML, como 2026-12-31 ou 08:30", r["tipo"].as_str().unwrap_or("")),
             "opcao" => format!("escolher \"{nome}\": {SEM_OPCAO}. Tem: {}", r["tem"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
@@ -270,6 +270,19 @@ impl<'a> Sessao<'a> {
         self.registrar(&format!("Chamar {}", passo["api"].as_str().unwrap_or("")), Some(t));
     }
 
+    fn escolher(&mut self, campo: &str, opcao: &str) -> Res<()> {
+        let antes = self.aba()?.marca();
+        let r = self.js("escolher", json!([campo, opcao, self.ms()]))?;
+        if self.certo("escolher", campo, r)?["abrir"] == true {
+            self.clicar("escolher", "campo", campo)?;
+            self.clicar("escolher", "opcao", opcao)?;
+        } else {
+            self.aba()?.assentar(&antes).map_err(falha)?;
+        }
+        self.registrar(&format!("Escolher {opcao} em {campo}"), None);
+        Ok(())
+    }
+
     pub fn agir(&mut self, modelo: &Value, exigir: bool) -> Res<()> {
         let passo = preencher(modelo, &self.vars)?;
         let acao = acao_de(&passo).unwrap_or("").to_string();
@@ -307,6 +320,11 @@ impl<'a> Sessao<'a> {
                 for (campo, valor) in v.as_object().into_iter().flatten() {
                     let valor = texto(valor);
                     let r = self.js("preencher", json!([campo, valor, self.ms()]))?;
+                    // No formato simples quem escreve não precisa saber se o campo é uma lista.
+                    if r["acao"] == "escolher" {
+                        self.escolher(campo, &valor)?;
+                        continue;
+                    }
                     let r = self.certo("preencher", campo, r)?;
                     if r["digitar"] == true {
                         let aba = self.aba()?;
@@ -317,16 +335,7 @@ impl<'a> Sessao<'a> {
             }
             "escolher" => {
                 for (campo, opcao) in v.as_object().into_iter().flatten() {
-                    let opcao = texto(opcao);
-                    let antes = self.aba()?.marca();
-                    let r = self.js("escolher", json!([campo, opcao, self.ms()]))?;
-                    if self.certo("escolher", campo, r)?["abrir"] == true {
-                        self.clicar("escolher", "campo", campo)?;
-                        self.clicar("escolher", "opcao", &opcao)?;
-                    } else {
-                        self.aba()?.assentar(&antes).map_err(falha)?;
-                    }
-                    self.registrar(&format!("Escolher {opcao} em {campo}"), None);
+                    self.escolher(campo, &texto(opcao))?;
                 }
             }
             "api" => {

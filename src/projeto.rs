@@ -3,6 +3,7 @@ use crate::base::*;
 use crate::conferencia::texto;
 use crate::documento::*;
 use crate::executor::Execucao;
+use crate::simples;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -46,7 +47,12 @@ impl Doc {
         let ao_lado = |fim: &str| pasta.join(format!("{nome}{fim}"));
         let dentro = pasta.strip_prefix(&projeto).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/");
         let id = if ["", PASTA].contains(&dentro.as_str()) { nome.clone() } else { format!("{dentro}/{nome}") };
-        Ok(Doc { id, cenarios: ao_lado("-cenarios.yaml"), relatorio: ao_lado("-provas.md"), provas: ao_lado("-provas"), projeto, regras, nome })
+        // Os novos são JSON. Quem já tem o YAML continua nele.
+        let (json, yaml) = (ao_lado("-cenarios.json"), ao_lado("-cenarios.yaml"));
+        if json.exists() && yaml.exists() {
+            return uso(format!("{nome} tem cenários em .json e em .yaml. Junte em um só e apague o outro"));
+        }
+        Ok(Doc { id, cenarios: if yaml.exists() { yaml } else { json }, relatorio: ao_lado("-provas.md"), provas: ao_lado("-provas"), projeto, regras, nome })
     }
 
     pub fn ler_cenarios(&self) -> Res<Vec<Value>> {
@@ -55,7 +61,7 @@ impl Doc {
         }
         let nome = self.cenarios.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match ler_yaml(&ler(&self.cenarios)?, &nome)? {
-            Value::Array(l) => Ok(l),
+            Value::Array(l) => simples::abrir_todos(&l).or_else(|e| uso(format!("{nome}: {}", e.msg))),
             Value::Null => Ok(vec![]),
             _ => uso(format!("{nome}: precisa ser uma lista de cenários")),
         }
@@ -77,7 +83,9 @@ impl Doc {
         Ok(todos)
     }
     pub fn gravar_cenarios(&self, todos: &[Value]) -> Res<()> {
-        gravar(&self.cenarios, serde_yaml_ng::to_string(todos).map_err(|e| falha(e.to_string()))?)
+        let em_yaml = self.cenarios.extension().is_some_and(|e| e == "yaml");
+        let texto = if em_yaml { serde_yaml_ng::to_string(&todos.iter().map(simples::fechar).collect::<Vec<_>>()).map_err(|e| falha(e.to_string()))? } else { simples::escrever(todos) };
+        gravar(&self.cenarios, texto)
     }
 
     pub fn regra(&self, id: &str) -> Option<&Regra> {

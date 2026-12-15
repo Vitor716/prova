@@ -16,6 +16,7 @@ mod projeto;
 mod prova;
 mod relatorio;
 mod relatos;
+mod simples;
 
 use base::*;
 use clap::{Parser, Subcommand};

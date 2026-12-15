@@ -6,7 +6,7 @@ use crate::documento::Cfg;
 use crate::executor::{self, Alvo, Execucao};
 use crate::projeto::{self, Baseline, Doc, Estado, Mudancas, Onde};
 use crate::relatorio::{Linha, Marca, avaliar, escrever, guardar_resultados, ler_resultados};
-use crate::{historico, modulos, painel, relatos};
+use crate::{historico, modulos, painel, relatos, simples};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
@@ -41,7 +41,8 @@ pub fn regras(alvo: &str) -> Res<String> {
 }
 
 pub fn tela(alvo: &str, passos: &Value) -> Res<String> {
-    validar_passos(Some(passos), "passos", false)?;
+    let passos = Value::Array(simples::passos(passos, "passos")?);
+    validar_passos(Some(&passos), "passos", false)?;
     let cfg = Cfg::ler(&uma(alvo)?.projeto)?;
     if cfg.tela.is_none() {
         return uso("o prova.yaml não tem `tela`");
@@ -118,7 +119,8 @@ fn provar_historia(doc: &Doc, novos: Option<&[Value]>, escolha: &Escolha, com_pa
     }
     let cfg = Cfg::ler(&doc.projeto)?;
     let mods = modulos::carregar(&cfg)?;
-    let novos = novos.filter(|n| !n.is_empty());
+    let novos = novos.filter(|n| !n.is_empty()).map(simples::abrir_todos).transpose()?;
+    let novos = novos.as_deref();
     if let Some(n) = novos {
         validar_envio(n)?;
         validar(&n.iter().filter(|c| c.get("apagar").is_none()).cloned().collect::<Vec<_>>(), &doc.regras, &mods, &cfg)?;

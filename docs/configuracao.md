@@ -1,6 +1,6 @@
 # prova.yaml
 
-`prova projeto` cria o arquivo com o mínimo. Um `prova.yaml` em qualquer pasta acima do documento também vale.
+`prova projeto` cria o arquivo com o mínimo. Os passos de `login` e `blocos` se escrevem como nos [cenários](cenarios.md): cada chave é um passo. Um `prova.yaml` em qualquer pasta acima do documento também vale.
 
 ```yaml
 nome: loja
@@ -16,10 +16,11 @@ apis:                              # outras APIs: {api: "POST usuario:/auth"}
   usuario: http://localhost:8082
 cabecalhos: { Authorization: "Bearer ${PROVA_TOKEN}" }   # vai em toda chamada de api
 login:                             # roda uma vez por execução; tela e API usam a mesma sessão
-  - abrir: /entrar
-  - preencher: { Usuário: teste, Senha: "${PROVA_SENHA}" }
-  - clicar: Entrar
-  - ver: Início
+  abrir: /entrar
+  Usuário: teste
+  Senha: "${PROVA_SENHA}"
+  clicar: Entrar
+  ver: Início                      # espera a tela de dentro aparecer
 ocultar: [cpf, cnpj]               # campos JSON que saem como ••• no documento
 espera: 5                          # segundos para algo aparecer na tela
 paralelo: 4                        # cenários ao mesmo tempo; padrão 1. Só se eles não dividem dados
@@ -37,16 +38,14 @@ Login por token e preparos que se repetem:
 ```yaml
 cabecalhos: { Authorization: "Bearer {{token}}" }
 login:
-  - api: POST usuario:/auth
-    corpo: { email: teste@lab.test, senha: "${PROVA_SENHA}" }
-  - guardar: { token: accessToken }
-blocos:                            # no cenário: {usar: cliente} ou {usar: cliente, como: B}
+  "POST usuario:/auth": { email: teste@lab.test, senha: "${PROVA_SENHA}" }
+  guardar: { token: accessToken }
+blocos:                            # no cenário: "usar": "cliente" ou "usar": "cliente como B"
   cliente:
     dados: { cpf: <cpf> }
     passos:
-      - api: POST /clientes
-        corpo: { nome: Teste, cpf: "{{cpf}}" }
-      - guardar: { cliente: id }
+      "POST /clientes": { nome: Teste, cpf: "{{cpf}}" }
+      guardar: { cliente: id }
 ```
 
 `${NOME}` vem de variável de ambiente e só vale neste arquivo. O valor sai como `•••` em todo documento.

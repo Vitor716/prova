@@ -1,0 +1,47 @@
+[
+  {
+    "regra": "RN-01",
+    "cenario": "Cadastro pela tela",
+    "dados": { "placa": "@@@#@##" },
+    "quando": {
+      "abrir": "/carros/novo",
+      "Placa": "{{placa}}",
+      "Modelo": "Onix",
+      "Cor": "Preto",
+      "clicar": "Salvar"
+    },
+    "entao": {
+      "ver": "Carro cadastrado",
+      "GET /api/carros?placa={{placa}}": { "modelo": "Onix", "cor": "Preto", "quantidade": 1 }
+    }
+  },
+  {
+    "regra": "RN-02",
+    "cenario": "Mesma placa, outro modelo",
+    "dados": { "placa": "@@@#@##" },
+    "dado": { "POST /api/carros": { "placa": "{{placa}}", "modelo": "Onix" } },
+    "quando": {
+      "abrir": "/carros/novo",
+      "Placa": "{{placa}}",
+      "Modelo": "Gol",
+      "clicar": "Salvar"
+    },
+    "entao": {
+      "ver": "Placa já cadastrada",
+      "GET /api/carros?placa={{placa}}": { "modelo": "Onix", "nao_contem": { "modelo": "Gol" }, "quantidade": 1 }
+    }
+  },
+  {
+    "regra": "RN-03",
+    "cenario": "Placa curta",
+    "quando": { "POST /api/carros": { "placa": "12", "modelo": "Uno" } },
+    "entao": {
+      "status": 422,
+      "GET /api/carros?placa=12": { "quantidade": 0 }
+    }
+  },
+  {
+    "regra": "RN-04",
+    "manual": "só aparece depois de 5 anos"
+  }
+]

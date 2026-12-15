@@ -208,6 +208,8 @@
       const pronto = await insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => (!desabilitado(e) && !e.readOnly ? true : acabou ? false : undefined));
       if (!pronto) return { erro: "desabilitado" };
       if (/^(checkbox|radio)$/.test(e.type) || e.tagName === "SELECT") return { erro: "use", acao: e.tagName === "SELECT" ? "escolher" : "marcar" };
+      // Lista feita com div: também se escolhe, não se digita.
+      if (/^(combobox|listbox)$/.test(papelDe(e)) && !/^(INPUT|TEXTAREA)$/.test(e.tagName) && !e.isContentEditable) return { erro: "use", acao: "escolher" };
       if (e.type === "file") return { erro: "arquivo" };
       atual = e;
       e.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });

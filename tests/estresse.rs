@@ -29,7 +29,7 @@ fn projeto(raiz: &Path, nome: &str, url: &str, historias: usize, cenarios: usize
                 v
             })
             .collect();
-        std::fs::write(pasta.join(format!("H-{h}-cenarios.yaml")), json!(l).to_string()).unwrap();
+        std::fs::write(pasta.join(format!("H-{h}-cenarios.json")), json!(l).to_string()).unwrap();
     }
 }
 

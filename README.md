@@ -22,26 +22,30 @@ Leia esta parte e mais nada, a não ser que ela mande.
 
 `entendimento` é o caminho do documento, o código da história (`LOJA-7`) ou, em `provar`, o nome do projeto. `quais` é `todos`, `novos` (criados ou mudados hoje) ou `falhas`.
 
-**Uma chamada completa:**
+**Um cenário é um JSON em que cada chave é um passo, na ordem em que foi escrita:**
 
 ```json
 {
-  "entendimento": "docs/LOJA-7-entendimento.md",
-  "cenarios": [
-    {
-      "regra": "RN-02",
-      "cenario": "placa repetida",
-      "dados": { "placa": "@@@#@##" },
-      "dado": [{ "api": "POST /api/carros", "corpo": { "placa": "{{placa}}", "modelo": "Onix" } }],
-      "quando": [{ "api": "POST /api/carros", "corpo": { "placa": "{{placa}}", "modelo": "Gol" } }],
-      "entao": [
-        { "resposta": { "status": 409, "contem": "Placa já cadastrada" } },
-        { "api": "GET /api/carros?placa={{placa}}", "quantidade": 1, "contem": { "modelo": "Onix" } }
-      ]
-    }
-  ]
+  "regra": "RN-02",
+  "cenario": "placa repetida pela tela",
+  "dados": { "placa": "@@@#@##" },
+  "dado": { "POST /api/carros": { "placa": "{{placa}}", "modelo": "Onix" } },
+  "quando": {
+    "abrir": "/carros/novo",
+    "Placa": "{{placa}}",
+    "Cor": "Preto",
+    "clicar": "Salvar"
+  },
+  "entao": {
+    "ver": "Placa já cadastrada",
+    "GET /api/carros?placa={{placa}}": { "quantidade": 1, "modelo": "Onix" }
+  }
 }
 ```
+
+Uma chave com método (`"POST /rota"`) é uma chamada; `abrir`, `clicar` e `ver` fazem o que dizem; qualquer outra chave é o rótulo de um campo da tela. Em `entao`, `"status": 409` confere a última chamada de `quando`. A lista completa está em `regras`. Mande vários em `provar {entendimento, cenarios: [...]}`.
+
+Se o seu cliente MCP ordena as chaves, mande `quando` como lista, um passo por item: `[{"abrir":"/carros/novo"},{"Placa":"X"},{"clicar":"Salvar"}]`. A prova percebe e avisa.
 
 **Como ler a resposta:**
 
@@ -52,6 +56,7 @@ Leia esta parte e mais nada, a não ser que ela mande.
 | `REGREDIU (passava desde …)` | Algo que funcionava quebrou. Resolva antes de seguir |
 | `[falha intermitente]` | Falhou e depois passou. Avise o usuário; não rode até ficar verde |
 | `Confira se a recusa foi pelo motivo da regra` | Acrescente `contem` com a mensagem esperada |
+| `aparece duas vezes`, `ordem alfabética` | Use uma lista de passos `[{…},{…}]` |
 | `não achei "X" na tela` | Use `tela` para ver os rótulos e corrija o cenário |
 | `este documento não é de um projeto cadastrado` | Peça ao usuário os endereços do ambiente de **teste** e rode o comando que ela mostrou |
 | `a aplicação não respondeu` | Peça para subir o ambiente. Não é falha da regra |
@@ -134,7 +139,7 @@ projetos/loja/
 ├── prova-painel.html       erros e ganhos do projeto
 └── historias/
     ├── LOJA-7-entendimento.md   cópia que acompanha a do repositório
-    ├── LOJA-7-cenarios.yaml     dá para ler e editar à mão
+    ├── LOJA-7-cenarios.json     um passo por linha; dá para editar à mão
     ├── LOJA-7-provas.md         o documento que você valida
     └── LOJA-7-provas/           prints, resultado e histórico
 ```

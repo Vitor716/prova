@@ -1,6 +1,7 @@
 //! Servidor MCP por stdio: uma mensagem JSON-RPC por linha. Cada chamada roda na sua própria linha de execução.
 use crate::base::*;
 use crate::prova::{self, Escolha};
+use crate::simples::Estrito;
 use crate::{executor, relatos};
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
@@ -47,14 +48,14 @@ fn chamar(nome: &str, a: &Value) -> Res<String> {
     let doc = a["entendimento"].as_str().unwrap_or("");
     // Alguns clientes mandam a lista como texto.
     let lista = |k: &str| match &a[k] {
-        Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
-        v => v.clone(),
+        Value::String(s) => serde_json::from_str::<Estrito>(s).map(|e| e.0).or_else(|e| uso(format!("{k}: {e}"))),
+        v => Ok(v.clone()),
     };
     match nome {
         "regras" => prova::regras(doc),
-        "tela" => prova::tela(doc, &lista("passos")),
+        "tela" => prova::tela(doc, &lista("passos")?),
         "provar" => {
-            let c = lista("cenarios");
+            let c = lista("cenarios")?;
             if !a["cenarios"].is_null() && !c.is_array() {
                 return uso("cenarios é uma lista");
             }
@@ -92,11 +93,11 @@ fn enxugar(t: &str) -> String {
 }
 
 /// Um defeito nosso vira relato e resposta de erro; nunca derruba o servidor.
-fn chamar_com_cuidado(p: &Value) -> Value {
+fn chamar_com_cuidado(p: &Value, repetida: Option<String>) -> Value {
     let nome = p["name"].as_str().unwrap_or("");
     let a = &p["arguments"];
     let onde = format!("{nome} {}", curto(a["entendimento"].as_str().unwrap_or(""), 120));
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| chamar(nome, a)));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repetida.map_or_else(|| chamar(nome, a), uso)));
     let (texto, erro) = match r {
         Ok(Ok(t)) => (t, false),
         Ok(Err(e)) => {
@@ -121,7 +122,7 @@ fn responder(id: &Value, r: Result<Value, (i64, String)>) {
     let _ = s.write_all(format!("{m}\n").as_bytes()).and_then(|_| s.flush());
 }
 
-fn atender(m: Value, chamadas: &mut Vec<std::thread::JoinHandle<()>>) {
+fn atender(m: Value, linha: &[u8], chamadas: &mut Vec<std::thread::JoinHandle<()>>) {
     let id = m.get("id").cloned();
     let Some(metodo) = m["method"].as_str() else {
         // Uma resposta a um pedido que nunca fizemos não precisa de nada.
@@ -142,8 +143,9 @@ fn atender(m: Value, chamadas: &mut Vec<std::thread::JoinHandle<()>>) {
         "tools/list" => Ok(json!({"tools": ferramentas()})),
         "tools/call" => {
             let p = m["params"].clone();
+            let repetida = serde_json::from_slice::<Estrito>(linha).err().map(|e| e.to_string());
             chamadas.retain(|c| !c.is_finished());
-            chamadas.push(std::thread::spawn(move || responder(&id, Ok(chamar_com_cuidado(&p)))));
+            chamadas.push(std::thread::spawn(move || responder(&id, Ok(chamar_com_cuidado(&p, repetida)))));
             return;
         }
         outro => Err((-32601, format!("método {outro} não existe"))),
@@ -178,8 +180,8 @@ pub fn servir() {
             continue;
         }
         match serde_json::from_slice::<Value>(&linha) {
-            Ok(Value::Array(l)) => l.into_iter().for_each(|m| atender(m, &mut chamadas)),
-            Ok(m) => atender(m, &mut chamadas),
+            Ok(Value::Array(l)) => l.into_iter().for_each(|m| atender(m, &linha, &mut chamadas)),
+            Ok(m) => atender(m, &linha, &mut chamadas),
             Err(_) => responder(&Value::Null, Err((-32700, "JSON inválido".into()))),
         }
     }

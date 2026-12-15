@@ -7,16 +7,21 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use std::sync::LazyLock;
 
-const GUIA: &str = r##"Cenário (JSON): {regra, cenario, dados?, dado?, quando, entao}. dado/quando/entao são listas de passos.
-Passos: {abrir:"/rota"} {clicar:"Salvar"} {preencher:{"Rótulo":"valor"}} {escolher:{"Rótulo":"opção"}} {marcar:"Rótulo"} {api:"POST /rota",corpo:{} ou formulario:{},cabecalhos?:{Nome:"valor ou null para tirar"}} {guardar:{id:"caminho.no.json"}} {usar:"bloco",como?:"B"}
-Só em entao: {ver:"texto"} {nao_ver:"texto"} {valor:{"Rótulo":"valor"}} {barrado:"Rótulo"} (o navegador não deixou enviar) {resposta:{status:409 ou [400,409],contem:"texto ou {campo:valor}"}} (última api) {api:"GET /rota",status?,contem?,nao_contem?,todos?:{campo:valor},ordem?:"-campo",quantidade?,cabecalhos_recebidos?:{},em?:"caminho da lista",ate?:segundos}
-No lugar de um valor: <texto> <numero> <data> <uuid> conferem só o tipo.
-dados:{placa:"@@@#@##",doc:"<cpf>"} gera valor novo por execução (@ letra, # dígito, <cpf>, <cnpj>, <cpf-mascara>, <cnpj-mascara>, <hoje>, <hoje+3>, <mes>); use com {{placa}}. Elemento sem rótulo: "css=#id".
+const GUIA: &str = r##"Cenário é um JSON em que cada chave é um passo, na ordem:
+{"regra":"RN-02","cenario":"placa repetida","dados":{"placa":"@@@#@##"},
+"dado":{"POST /api/carros":{"placa":"{{placa}}","modelo":"Onix"}},
+"quando":{"abrir":"/carros/novo","Placa":"{{placa}}","Cor":"Preto","Aceito":true,"clicar":"Salvar"},
+"entao":{"ver":"Placa já cadastrada","GET /api/carros?placa={{placa}}":{"quantidade":1,"modelo":"Onix"}}}
+dado/quando: "abrir", "clicar", "guardar":{"id":"caminho.no.json"}, "POST /rota":corpo, "GET /rota":null. Outra chave é o rótulo do campo: texto preenche ou escolhe, true marca. Sem rótulo: "css=#id". Com cabeçalho ou formulário: {"api":"POST /rota","corpo":{} ou "formulario":{},"cabecalhos":{"Nome":"valor ou null para tirar"}}.
+entao: "ver", "nao_ver", "barrado":"Rótulo" (o navegador não deixou enviar), "status":409 ou [400,409] da última chamada de quando, "GET /rota":{o que conferir}. Outra chave é campo da resposta, ou da tela se quando terminou nela.
+Na resposta e no GET: quantidade, contem, nao_contem, todos:{campo:valor}, ordem:"-campo", em:"caminho.da.lista", cabecalhos_recebidos:{}, ate:segundos (só GET). Campo com um desses nomes: contem:{"quantidade":2}. <texto> <numero> <data> <uuid> conferem só o tipo.
+Repetir: "clicar":["Um","Dois"], ou uma lista de passos [{…},{…}].
+dados gera valor novo por execução: @ letra, # dígito, <cpf>, <cnpj>, <cpf-mascara>, <cnpj-mascara>, <hoje>, <hoje+3>, <mes>.
 Regra que não dá para ver por fora: {regra, manual:"motivo"}. Os cenários se somam: mesmo nome troca, {regra,cenario,apagar:true} tira.
 Cubra cada parte do Então. Se a regra grava ou impede gravar, confirme com outra consulta. Se falhar por erro do sistema, não afrouxe o cenário: avise o usuário. Chamada com erro em quando só é aceita se o cenário conferir o status."##;
 
 pub const ACOES: [&str; 8] = ["abrir", "clicar", "preencher", "escolher", "marcar", "api", "guardar", "usar"];
-const CONFERENCIAS: [&str; 5] = ["ver", "nao_ver", "valor", "barrado", "resposta"];
+pub const CONFERENCIAS: [&str; 5] = ["ver", "nao_ver", "valor", "barrado", "resposta"];
 pub const CHECA: [&str; 7] = ["status", "contem", "nao_contem", "todos", "ordem", "quantidade", "cabecalhos_recebidos"];
 const DA_API: [&str; 12] =
     ["corpo", "formulario", "cabecalhos", "em", "ate", "status", "contem", "nao_contem", "todos", "ordem", "quantidade", "cabecalhos_recebidos"];
@@ -29,11 +34,11 @@ pub fn guia(cfg: &Cfg, modulos: &Modulos) -> String {
     let mut l = vec![GUIA.to_string()];
     l.extend(modulos.iter().map(|m| m.guia().to_string()));
     if let Some(primeira) = cfg.apis.keys().next() {
-        l.push(format!("Outras APIs: {{api:\"POST {primeira}:/rota\"}} ({})", cfg.apis.keys().cloned().collect::<Vec<_>>().join(", ")));
+        l.push(format!("Outras APIs: \"POST {primeira}:/rota\" ({})", cfg.apis.keys().cloned().collect::<Vec<_>>().join(", ")));
     }
     for (nome, b) in &cfg.blocos {
         let vars: Vec<String> = variaveis_do_bloco(b, &cfg.blocos, 0).into_iter().map(|v| format!("{{{{{v}}}}}")).collect();
-        l.push(format!("{{usar:\"{nome}\"}} dá {}; com como:\"B\" os nomes ganham B no fim", vars.join(" ")));
+        l.push(format!("\"usar\":\"{nome}\" dá {}; com \"{nome} como B\" os nomes ganham B no fim", vars.join(" ")));
     }
     l.join("\n")
 }

@@ -1,5 +1,6 @@
 //! Lê as regras do documento de entendimento e a configuração do projeto.
 use crate::base::*;
+use crate::simples::{self, Estrito};
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -47,8 +48,15 @@ pub fn ler_regras(texto: &str) -> Res<Vec<Regra>> {
     Ok(regras)
 }
 
+/// Lê YAML ou JSON, que é um YAML também. Chave repetida é erro.
 pub fn ler_yaml(texto: &str, nome: &str) -> Res<Value> {
-    serde_yaml_ng::from_str(texto).or_else(|e| uso(format!("{nome}: {}", e.to_string().lines().next().unwrap_or(""))))
+    // O leitor de JSON é bem mais rápido. O de YAML fica para o que ele não aceita, como vírgula sobrando.
+    if nome.ends_with(".json")
+        && let Ok(Estrito(v)) = serde_json::from_str(texto)
+    {
+        return Ok(v);
+    }
+    serde_yaml_ng::from_str::<Estrito>(texto).map(|e| e.0).or_else(|e| uso(format!("{nome}: {}", e.to_string().lines().next().unwrap_or(""))))
 }
 
 /// Configuração de um projeto (`prova.yaml`).
@@ -95,6 +103,15 @@ impl Cfg {
         let textos = |k: &str| lista(k).iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>();
         let tela = txt("tela");
         let Some(api) = txt("api").or_else(|| tela.clone()) else { return uso("prova.yaml precisa de `tela` ou `api`") };
+        let login = o.get("login").map_or(Ok(vec![]), |v| simples::passos(v, "prova.yaml login"))?;
+        let mut blocos = mapa("blocos");
+        for (nome, b) in &mut blocos {
+            let onde = format!("prova.yaml bloco {nome}");
+            match b.get_mut("passos") {
+                Some(p) => *p = simples::passos(p, &onde)?.into(),
+                None => *b = simples::passos(b, &onde)?.into(),
+            }
+        }
         if let Some(m) = o.get("modulos").filter(|m| !m.is_object()) {
             return uso(format!("prova.yaml: modulos recebe {{nome: {{comando, guia}}}}, não {m}"));
         }
@@ -111,8 +128,8 @@ impl Cfg {
             api,
             apis: mapa("apis"),
             cabecalhos: mapa("cabecalhos"),
-            login: lista("login"),
-            blocos: mapa("blocos"),
+            login,
+            blocos,
             modulos: mapa("modulos"),
             permitir_carga: textos("permitir_carga"),
             espera: o.get("espera").and_then(Value::as_f64).unwrap_or(5.0).clamp(0.1, 120.0),
@@ -158,7 +175,10 @@ fn resolver_ambiente(v: Value, segredos: &mut Vec<String>) -> Res<Value> {
             let mut falta = None;
             let novo = VAR.replace_all(&s, |m: &regex::Captures| match std::env::var(&m[1]) {
                 Ok(x) if !x.is_empty() => {
-                    segredos.push(x.clone());
+                    // Com uma ou duas letras, esconder apagaria essas letras de todo texto.
+                    if x.chars().count() >= 3 {
+                        segredos.push(x.clone());
+                    }
                     x
                 }
                 _ => {

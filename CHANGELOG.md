@@ -5,6 +5,10 @@
 Reescrita em Rust. Não precisa mais de Node nem de Playwright.
 
 ### Novo
+- Formato simples dos cenários: um JSON em que cada chave é um passo, como `{"abrir": "/carros/novo", "Placa": "X", "clicar": "Salvar"}`. O formato antigo, de lista de passos, continua valendo, e um vira o outro sem mudar a assinatura.
+- Cenários gravados em `HISTORIA-cenarios.json`, um passo por linha. Quem já tem `.yaml` continua nele.
+- Chave repetida no mesmo objeto é recusada, em vez de apagar um passo em silêncio. Chaves que chegam em ordem alfabética, como faz o Antigravity, também.
+- Um campo de lista se preenche como um de texto: `"Cor": "Preto"`.
 - Pasta `projetos/`, um projeto por repositório, com baseline que cresce a cada cenário e acusa regressão.
 - Rodar por partes: projeto, história, regra, `--novos`, `--falhas` e `--desde`. Projetos diferentes rodam ao mesmo tempo.
 - `prova relatos` junta o que deu errado na própria ferramenta.
@@ -15,6 +19,7 @@ Reescrita em Rust. Não precisa mais de Node nem de Playwright.
 
 ### Mudou
 - Mandar cenários agora **soma** aos da regra; antes trocava todos. Para tirar um, use `apagar: true`.
+- Cenários novos vão para `.json`, não `.yaml`.
 - `modulos` no `prova.yaml` passou de lista de arquivos `.mjs` para `nome: {comando, guia}`.
 - A resposta do MCP tem tamanho máximo.
 

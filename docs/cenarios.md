@@ -1,84 +1,139 @@
 # Formato dos cenários
 
-Os cenários ficam em `HISTORIA-cenarios.yaml`. A IA manda o mesmo conteúdo em JSON pela ferramenta `provar`.
+Um cenário é um JSON em que **cada chave é um passo**, na ordem em que foi escrita. Ficam em `HISTORIA-cenarios.json`, ao lado do documento, e dá para editar à mão.
 
-```yaml
-- regra: RN-01                      # precisa existir no documento
-  cenario: dados completos          # nome único dentro da regra
-  dados: { placa: "@@@#@##" }       # valor novo a cada execução; use {{placa}}
-  dado:                             # preparo; qualquer erro aqui para o cenário
-    - abrir: /carros/novo
-  quando:
-    - preencher: { Placa: "{{placa}}", Modelo: Onix }
-    - escolher: { Cor: Preto }
-    - clicar: Salvar
-  entao:
-    - ver: Carro cadastrado
-    - api: GET /api/carros?placa={{placa}}
-      quantidade: 1
-      contem: { modelo: Onix }
-
-- regra: RN-04
-  manual: só aparece depois de 5 anos   # regra que não dá para ver por fora
+```json
+[
+  {
+    "regra": "RN-01",
+    "cenario": "cadastro pela tela",
+    "dados": { "placa": "@@@#@##" },
+    "quando": {
+      "abrir": "/carros/novo",
+      "Placa": "{{placa}}",
+      "Modelo": "Onix",
+      "Cor": "Preto",
+      "Aceito os termos": true,
+      "clicar": "Salvar"
+    },
+    "entao": {
+      "ver": "Carro cadastrado",
+      "GET /api/carros?placa={{placa}}": { "quantidade": 1, "modelo": "Onix" }
+    }
+  },
+  {
+    "regra": "RN-03",
+    "cenario": "placa curta",
+    "quando": { "POST /api/carros": { "placa": "12", "modelo": "Uno" } },
+    "entao": {
+      "status": 422,
+      "mensagem": "Placa inválida",
+      "GET /api/carros?placa=12": { "quantidade": 0 }
+    }
+  },
+  {
+    "regra": "RN-04",
+    "manual": "só aparece depois de 5 anos"
+  }
+]
 ```
 
-Uma regra pode ter vários cenários e, ao mesmo tempo, uma parte `manual`. Se um cenário falhar, a regra falha; a parte manual não esconde isso.
+| Parte | Para quê |
+|---|---|
+| `regra` | Precisa existir no documento |
+| `cenario` | Nome único dentro da regra |
+| `dados` | Valor novo a cada execução; use como `{{placa}}` |
+| `dado` | Preparo. Qualquer erro aqui para o cenário |
+| `quando` | O que a pessoa faz |
+| `entao` | O que tem que acontecer |
+| `manual` | Regra que não dá para ver por fora, com o motivo |
 
-## Regras no documento
+Uma regra pode ter vários cenários e uma parte `manual`. Se um cenário falhar, a regra falha.
 
-```md
-### RN-02 — Não repetir placa
-- Dado um Onix já cadastrado
-- Quando cadastro um Gol com a mesma placa
-- Então vejo "Placa já cadastrada" e só o Onix continua gravado
+## Em `dado` e `quando`
+
+| Chave | Faz |
+|---|---|
+| `"abrir": "/rota"` | Abre a tela |
+| `"clicar": "Salvar"` | Clica pelo texto do botão ou link |
+| `"Rótulo": "valor"` | Preenche o campo, ou escolhe na lista |
+| `"Rótulo": true` | Marca a caixa |
+| `"POST /rota": { … }` | Chama a API com esse corpo. `"GET /rota": null` chama sem corpo |
+| `"guardar": { "id": "dados.id" }` | Guarda um valor da última resposta para usar como `{{id}}` |
+| `"usar": "cliente"` | Roda um preparo do `prova.yaml`. `"cliente como B"` põe `B` no fim dos nomes |
+
+Campo sem rótulo: `"css=#email": "ana@lab.test"`. Outra API do projeto: `"POST usuario:/auth"`. Com uma chamada só, `quando` pode ser só o texto: `"quando": "GET /carros"`.
+
+Para cabeçalho ou formulário, a chamada se escreve por extenso:
+
+```json
+"quando": { "api": "POST /login", "formulario": { "usuario": "ana" }, "cabecalhos": { "Authorization": null } }
 ```
 
-Também aceita `### LOJA-7-RN-02 — …`, `RNF-01` e regras em lista ou tabela. `- Gravidade: alta` põe a regra no topo do painel. Nunca renumere uma regra depois de aprovada.
+`null` tira um cabeçalho que o `prova.yaml` põe em toda chamada. Texto em `corpo` vai byte a byte, para mandar de propósito um JSON quebrado.
 
-## Passos
+## Em `entao`
 
-| Passo | O que faz |
+| Chave | Passa quando |
 |---|---|
-| `abrir: /rota` | Abre a tela |
-| `clicar: Salvar` | Clica pelo texto do botão ou link |
-| `preencher: { Rótulo: valor }` | Escreve no campo. Data no formato `2026-12-31` |
-| `escolher: { Rótulo: opção }` | Escolhe em uma lista |
-| `marcar: Rótulo` | Marca a caixa |
-| `api: POST /rota` | Chama a API, com `corpo` ou `formulario` e, se quiser, `cabecalhos`. `null` tira um cabeçalho |
-| `guardar: { id: dados.id }` | Guarda um valor da última resposta para usar como `{{id}}` |
-| `usar: bloco` | Roda um preparo do `prova.yaml`. Com `como: B`, os nomes ganham `B` no fim |
+| `"ver": "texto"` / `"nao_ver": "texto"` | O texto aparece, ou não aparece. `nao_ver` sozinho não é aceito |
+| `"barrado": "Data"` | O próprio navegador não deixou enviar por causa desse campo |
+| `"status": 409` | A última chamada de `quando` veio com esse status. Aceita lista: `[400, 409]` |
+| `"GET /rota": { … }` | Uma nova consulta confirma. `"GET /rota": 404` confere só o status |
+| Outra chave | Campo da resposta, se `quando` terminou numa chamada. Campo da tela, se terminou na tela |
 
-Elemento sem rótulo: `css=#id`. Outra API do projeto: `POST usuario:/auth`. Texto em `corpo` vai byte a byte, para dar de propósito um JSON quebrado.
+`status` e os campos soltos valem sempre para a última chamada de `quando`, mesmo escritos depois de um `GET`.
 
-## Conferências, só em `entao`
+Na resposta e no `GET`, além dos campos:
 
-| Conferência | Passa quando |
+| Chave | Exemplo |
 |---|---|
-| `ver: texto` / `nao_ver: texto` | O texto aparece, ou não aparece. `nao_ver` sozinho não é aceito |
-| `valor: { Nome: Ana }` | O campo tem esse valor |
-| `barrado: Data` | O próprio navegador não deixou enviar por causa desse campo |
-| `resposta: {…}` | A última chamada de API veio como pedido |
-| `api: GET /rota` + conferência | Uma nova consulta confirma. `ate: 30` espera até 30 segundos |
-
-Em `resposta` e `api`:
-
-| Campo | Exemplo |
-|---|---|
-| `status` | `409` ou `[400, 409]` |
-| `contem`, `nao_contem` | `texto` ou `{ status: ABERTO }` |
-| `todos` | `{ uf: PE }`: todos os itens da lista. Lista vazia não passa |
-| `ordem` | `nome` ou `-valor` |
 | `quantidade` | `3` |
-| `cabecalhos_recebidos` | `{ Location: /carros }`; `null` confere que não veio |
-| `em` | `dados.itens`, o caminho da lista. Se não existir, falha |
+| `contem`, `nao_contem` | `"texto"` ou `{ "status": "ABERTO" }` |
+| `todos` | `{ "uf": "PE" }`: todos os itens da lista. Lista vazia não passa |
+| `ordem` | `"nome"` ou `"-valor"` |
+| `em` | `"dados.itens"`, o caminho da lista. Se não existir, falha |
+| `cabecalhos_recebidos` | `{ "Location": "/carros" }`; `null` confere que não veio |
+| `ate` | Só no `GET`: espera até tantos segundos, para job ou fila |
 
-No lugar de um valor, `<texto>`, `<numero>`, `<data>` e `<uuid>` conferem só o tipo.
+Um campo da resposta com um desses nomes vai dentro de `contem`: `"contem": { "quantidade": 2 }`. No lugar de um valor, `<texto>`, `<numero>`, `<data>` e `<uuid>` conferem só o tipo.
 
-Sem `status`, uma resposta de erro não prova nada: com 500 a conferência sempre falha, e com 400 a 499 ela só passa se `contem` bater.
+Sem `status`, uma resposta de erro não prova nada: com 500 a conferência sempre falha, e com 400 a 499 ela só passa se a mensagem bater.
+
+## Repetir um passo
+
+Um objeto não pode ter a mesma chave duas vezes, e a prova recusa se tiver. Para repetir, use uma lista no valor ou uma lista de passos:
+
+```json
+"quando": { "abrir": "/pedido", "clicar": ["Adicionar", "Adicionar", "Fechar pedido"] }
+"quando": [{ "Quantidade": "1", "clicar": "Salvar" }, { "Quantidade": "2", "clicar": "Salvar" }]
+```
+
+Alguns clientes de IA, como o Antigravity, mandam as chaves em ordem alfabética. Quando isso mudaria a ordem dos passos, a prova avisa e pede a lista.
 
 ## Dados gerados
 
 `@` vira letra, `#` vira número. `<cpf>`, `<cnpj>`, `<cpf-mascara>` e `<cnpj-mascara>` geram documentos fictícios com dígito certo. `<hoje>`, `<hoje+3>`, `<hoje-1>` e `<mes>` geram datas.
+
+## Somar, trocar e tirar
+
+Mandar cenários soma aos que já existem. O de mesmo nome na mesma regra é trocado, e aparece como `1 cenário alterado`. Para tirar: `{ "regra": "RN-01", "cenario": "nome", "apagar": true }`.
+
+## O formato antigo
+
+A lista de passos de antes continua valendo, em JSON ou YAML, e um formato vira o outro sem mudar o resultado:
+
+```yaml
+- regra: RN-03
+  cenario: placa curta
+  quando:
+    - api: POST /api/carros
+      corpo: { placa: "12" }
+  entao:
+    - resposta: { status: 422 }
+```
+
+Quem já tem `HISTORIA-cenarios.yaml` continua nele.
 
 ## Quando a prova desconfia
 
