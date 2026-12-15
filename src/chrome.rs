@@ -107,7 +107,10 @@ impl Conexao {
     /// Manda sem esperar a resposta.
     fn mandar(&self, sessao: &str, metodo: &str, params: Value) -> Result<u64, String> {
         let id = self.numero.fetch_add(1, Ordering::Relaxed);
-        self.mandar_com(id, sessao, metodo, params)?;
+        if let Err(e) = self.mandar_com(id, sessao, metodo, params) {
+            self.esperando.lock().unwrap().remove(&id);
+            return Err(e);
+        }
         Ok(id)
     }
     fn mandar_com(&self, id: u64, sessao: &str, metodo: &str, params: Value) -> Result<(), String> {
@@ -135,7 +138,10 @@ impl Conexao {
             self.esperando.lock().unwrap().remove(&id);
             return Err(FECHOU.into());
         }
-        self.mandar_com(id, sessao, metodo, params)?;
+        if let Err(e) = self.mandar_com(id, sessao, metodo, params) {
+            self.esperando.lock().unwrap().remove(&id);
+            return Err(e);
+        }
         match rx.recv_timeout(limite) {
             Ok(r) => r,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(FECHOU.into()),
@@ -378,7 +384,11 @@ impl Chrome {
             Ok(c) => c,
             Err(e) => return desistir(filho, e.to_string()),
         };
-        let agente = conexao.pedir("", "Browser.getVersion", json!({}), NAVEGACAO)?["userAgent"].as_str().unwrap_or("").replace("HeadlessChrome", "Chrome");
+        let versao = match conexao.pedir("", "Browser.getVersion", json!({}), NAVEGACAO) {
+            Ok(v) => v,
+            Err(e) => return desistir(filho, e),
+        };
+        let agente = versao["userAgent"].as_str().unwrap_or("").replace("HeadlessChrome", "Chrome");
         Ok(Chrome {
             conexao,
             filho: Mutex::new(filho),

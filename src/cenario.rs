@@ -83,6 +83,40 @@ pub fn rota_ok(v: &Value) -> bool {
     v.as_str().is_some_and(|r| r.starts_with('/') && !r.starts_with("//"))
 }
 
+fn status_valido(v: &Value) -> bool {
+    let um = |x: &Value| x.as_u64().is_some_and(|n| (100..=599).contains(&n));
+    um(v) || v.as_array().is_some_and(|l| !l.is_empty() && l.iter().all(um))
+}
+
+fn validar_checas(o: &Map<String, Value>, local: &str) -> Res<()> {
+    if let Some(s) = o.get("status")
+        && !status_valido(s)
+    {
+        return uso(format!("{local}: status recebe um código HTTP (como 200) ou lista deles"));
+    }
+    if let Some(e) = o.get("em")
+        && e.as_str().is_none_or(|s| s.trim().is_empty())
+    {
+        return uso(format!("{local}: em recebe o caminho no JSON, como \"dados.itens\""));
+    }
+    if let Some(q) = o.get("quantidade")
+        && q.as_u64().is_none()
+    {
+        return uso(format!("{local}: quantidade recebe um número inteiro"));
+    }
+    if let Some(ord) = o.get("ordem")
+        && ord.as_str().is_none_or(|s| s.trim_start_matches('-').trim().is_empty())
+    {
+        return uso(format!("{local}: ordem recebe o nome do campo, como \"nome\" ou \"-valor\""));
+    }
+    if let Some(c) = o.get("cabecalhos_recebidos")
+        && c.as_object().is_none_or(Map::is_empty)
+    {
+        return uso(format!("{local}: cabecalhos_recebidos recebe {{Nome: valor}}"));
+    }
+    Ok(())
+}
+
 pub fn validar_passos(passos: Option<&Value>, onde: &str, conferindo: bool) -> Res<()> {
     let Some(passos) = passos.and_then(Value::as_array) else { return uso(format!("{onde}: precisa ser uma lista de passos")) };
     for (i, p) in passos.iter().enumerate() {
@@ -118,9 +152,25 @@ pub fn validar_passos(passos: Option<&Value>, onde: &str, conferindo: bool) -> R
                 if o.contains_key("corpo") && o.contains_key("formulario") {
                     return uso(format!("{local}: use corpo ou formulario, não os dois"));
                 }
-                if o.contains_key("ate") && !v.as_str().unwrap().starts_with("GET ") {
-                    return uso(format!("{local}: ate só vale com GET"));
+                if let Some(f) = o.get("formulario")
+                    && f.as_object().is_none_or(Map::is_empty)
+                {
+                    return uso(format!("{local}: formulario recebe {{campo: valor}}"));
                 }
+                if let Some(c) = o.get("cabecalhos")
+                    && c.as_object().is_none_or(Map::is_empty)
+                {
+                    return uso(format!("{local}: cabecalhos recebe {{Nome: valor}}"));
+                }
+                if let Some(a) = o.get("ate") {
+                    if !v.as_str().unwrap().starts_with("GET ") {
+                        return uso(format!("{local}: ate só vale com GET"));
+                    }
+                    if !a.as_f64().is_some_and(|n| n > 0.0 && n.is_finite()) {
+                        return uso(format!("{local}: ate recebe os segundos para esperar"));
+                    }
+                }
+                validar_checas(o, &local)?;
             }
             "resposta" => {
                 let Some(r) = v.as_object().filter(|r| CHECA.iter().any(|k| r.contains_key(*k))) else {
@@ -129,6 +179,7 @@ pub fn validar_passos(passos: Option<&Value>, onde: &str, conferindo: bool) -> R
                 if let Some(k) = r.keys().find(|k| *k != "em" && !CHECA.contains(&k.as_str())) {
                     return uso(format!("{local}: \"{k}\" não existe em resposta"));
                 }
+                validar_checas(r, &local)?;
             }
             _ => {}
         }
@@ -251,7 +302,7 @@ fn data(dias: i64) -> String {
 fn gerar(modelo: &str) -> String {
     static MARCA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<(cpf|cnpj|cpf-mascara|cnpj-mascara|mes|hoje([+-]\d{1,5})?)>").unwrap());
     // O @ de um e-mail (ana@lab.test) fica como está; os outros viram letra.
-    static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@[\w#-]+(\.[\w#-]+)*\.[a-z]{2}").unwrap());
+    static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^@[\w#-]+(\.[\w#-]+)*\.[a-z]{2}").unwrap());
     let t = MARCA.replace_all(modelo, |m: &regex::Captures| match &m[1] {
         "cpf" => cpf(),
         "cnpj" => cnpj(),

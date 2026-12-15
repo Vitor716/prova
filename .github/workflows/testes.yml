@@ -1,6 +1,6 @@
 name: testes
 on:
-  push: { branches: [main, rust] }
+  push: { branches: [main] }
   pull_request:
 permissions: { contents: read }
 jobs:

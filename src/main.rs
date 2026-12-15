@@ -84,7 +84,7 @@ enum Comando {
     /// Mostra o que deu errado na própria ferramenta
     Relatos {
         #[arg(long, default_value_t = 30)]
-        dias: i64,
+        dias: u32,
     },
     /// Anota um problema ou uma ideia sobre a ferramenta
     Relatar { texto: Vec<String> },

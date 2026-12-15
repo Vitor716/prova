@@ -343,7 +343,10 @@ impl Baseline {
         Ok(b)
     }
     pub fn gravar(&self, pasta: &Path) -> Res<()> {
-        gravar(&pasta.join(BASELINE), serde_json::to_string_pretty(self).map_err(|e| falha(e.to_string()))?)
+        let arquivo = pasta.join(BASELINE);
+        gravar(&arquivo, serde_json::to_string_pretty(self).map_err(|e| falha(e.to_string()))?)?;
+        LIDAS.lock().unwrap().remove(&arquivo);
+        Ok(())
     }
     pub fn marco(&self, doc: &Doc, c: &Value) -> Option<&Marco> {
         self.cenarios.get(&chave_do(doc, c))
@@ -401,7 +404,14 @@ pub fn commit(repositorio: &Path) -> Option<(String, String)> {
     let Some(nome) = cabeca.trim().strip_prefix("ref: ") else { return Some(("sem ramo".into(), cabeca.trim().get(..7)?.into())) };
     let comum = std::fs::read_to_string(git.join("commondir")).map_or(git.clone(), |c| git.join(c.trim()));
     let solto = [&git, &comum].iter().find_map(|g| std::fs::read_to_string(g.join(nome)).ok());
-    let empacotado = || std::fs::read_to_string(comum.join("packed-refs")).ok()?.lines().find(|l| l.ends_with(&format!(" {nome}"))).map(String::from);
+    let empacotado = || {
+        std::fs::read_to_string(comum.join("packed-refs"))
+            .ok()?
+            .lines()
+            .filter_map(|l| l.trim().split_once(' '))
+            .find(|(h, r)| !h.starts_with('#') && !h.starts_with('^') && *r == nome)
+            .map(|(h, _)| h.to_string())
+    };
     let id = solto.or_else(empacotado)?;
     Some((nome.trim_start_matches("refs/heads/").into(), id.trim().get(..7)?.into()))
 }

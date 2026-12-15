@@ -55,13 +55,31 @@ impl Modulo for Stress {
                 return uso(format!("{k} vai de 1 a {max}"));
             }
         }
+        if o.get("p95").is_some_and(|x| !x.as_f64().is_some_and(|n| n > 0.0 && n.is_finite())) {
+            return uso("p95 recebe o tempo máximo em ms");
+        }
+        if o.get("erros").is_some_and(|x| !x.as_f64().is_some_and(|n| (0.0..=100.0).contains(&n))) {
+            return uso("erros recebe a porcentagem aceita, de 0 a 100");
+        }
+        if o.get("sucessos").is_some_and(|x| x.as_u64().is_none()) {
+            return uso("sucessos recebe um número inteiro");
+        }
+        if o.get("aceita").is_some_and(|x| !x.as_array().is_some_and(|l| !l.is_empty() && l.iter().all(|n| n.as_u64().is_some_and(|c| (100..=599).contains(&c))))) {
+            return uso("aceita recebe uma lista de códigos HTTP, como [201, 409]");
+        }
+        if o.get("dados").is_some_and(|x| !x.is_object()) {
+            return uso("dados recebe {nome: modelo}");
+        }
         Ok(())
     }
 
     fn rodar(&self, v: &Value, s: &mut Sessao) -> Res<()> {
-        let base = s.pedido(&json!({"api": v["api"]}))?;
+        let api_bruta = v["api"].as_str().unwrap_or("");
+        let tem_var_local = v["dados"].as_object().is_some_and(|d| d.keys().any(|k| api_bruta.contains(&format!("{{{{{k}}}}}"))));
+        let api_base = if tem_var_local { v["api"].clone() } else { preencher(&v["api"], &s.vars)? };
+        let base = s.pedido(&json!({"api": api_base}))?;
         let host = base.url.parse::<ureq::http::Uri>().ok().and_then(|u| u.host().map(String::from)).unwrap_or_default();
-        if !da_casa(&host.to_lowercase()) && !s.cfg.permitir_carga.contains(&host) {
+        if !da_casa(&host.to_lowercase()) && !s.cfg.permitir_carga.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
             return Err(falha(format!("carga bloqueada em {host}. Se for ambiente de teste, inclua em permitir_carga no prova.yaml")));
         }
         let pessoas = v["pessoas"].as_u64().unwrap_or(10);

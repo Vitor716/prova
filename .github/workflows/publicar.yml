@@ -2,10 +2,11 @@ name: publicar
 # Ao criar uma tag v1.2.3, testa, compila e anexa os programas prontos à versão.
 on:
   push: { tags: ["v*"] }
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
   programa:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, alvo: x86_64-pc-windows-msvc, sufixo: windows-x64.exe, programa: prova.exe }
@@ -18,14 +19,33 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add ${{ matrix.alvo }}
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustup target add ${{ matrix.alvo }}
+      - run: cargo clippy --release --all-targets --locked -- -D warnings
       - run: cargo test --release --locked
       - run: cargo build --release --locked --target ${{ matrix.alvo }}
-      - name: Anexar à versão
+      - name: Preparar arquivo
+        run: |
+          mkdir -p entrega
+          nome="prova-${{ matrix.sufixo }}"
+          cp "target/${{ matrix.alvo }}/release/${{ matrix.programa }}" "entrega/$nome"
+          (cd entrega && if command -v sha256sum > /dev/null; then sha256sum "$nome" > "$nome.sha256"; else shasum -a 256 "$nome" > "$nome.sha256"; fi)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prova-${{ matrix.sufixo }}
+          path: entrega/*
+  versao:
+    needs: programa
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: entrega
+          merge-multiple: true
+      - name: Criar versão
         env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }
         run: |
-          nome="prova-${{ matrix.sufixo }}"
-          cp "target/${{ matrix.alvo }}/release/${{ matrix.programa }}" "$nome"
-          if command -v sha256sum > /dev/null; then sha256sum "$nome" > "$nome.sha256"; else shasum -a 256 "$nome" > "$nome.sha256"; fi
-          gh release create "$TAG" --title "prova $TAG" --notes "Veja o CHANGELOG." --verify-tag || true
-          gh release upload "$TAG" "$nome" "$nome.sha256" --clobber
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --title "prova $TAG" --notes "Veja o CHANGELOG." --verify-tag
+          fi
+          gh release upload "$TAG" entrega/* --clobber

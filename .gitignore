@@ -2,6 +2,8 @@
 .env
 *.tmp
 .prova-trava
+.DS_Store
+Thumbs.db
 
 # Seus projetos são seus: só o exemplo vai para o repositório.
 /projetos/*

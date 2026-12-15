@@ -61,8 +61,9 @@ pub fn registrar(doc: &Doc, execucoes: &[Execucao], commit: Option<String>) -> R
     let linha = serde_json::to_string(&Vez { quando: agora(), commit, cenarios }).map_err(|e| falha(e.to_string()))?;
     let arquivo = doc.provas.join("historico.jsonl");
     let antigo = std::fs::read_to_string(&arquivo).unwrap_or_default();
-    if antigo.lines().count() >= MAXIMO * 2 {
-        let resto: Vec<&str> = antigo.lines().skip(MAXIMO).collect();
+    let total = antigo.lines().count();
+    if total >= MAXIMO * 2 {
+        let resto: Vec<&str> = antigo.lines().skip(total - MAXIMO).collect();
         return gravar(&arquivo, format!("{}\n{linha}\n", resto.join("\n")));
     }
     let abrir = std::fs::OpenOptions::new().create(true).append(true).open(&arquivo);

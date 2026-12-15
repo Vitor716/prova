@@ -7,6 +7,7 @@ use crate::historico::{self, Ponto, Vez};
 use crate::projeto::{self, Baseline, Doc, Estado};
 use crate::relatorio::{Linha, Marca, avaliar, ler_resultados};
 use regex::Regex;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -72,6 +73,7 @@ struct Dados {
     doc: Doc,
     projeto: String,
     linhas: Vec<Linha>,
+    ativos: HashSet<(String, String)>,
     historico: Vec<Vez>,
     evidencia: String,
     provas: String,
@@ -82,9 +84,10 @@ fn ler(arquivo: &Path, pasta: &Path) -> Res<Dados> {
     let doc = Doc::abrir(arquivo)?;
     let base = Baseline::ler(&doc.projeto)?;
     let cenarios = doc.ler_cenarios()?;
+    let ativos: HashSet<(String, String)> = cenarios.iter().map(|c| (texto(&c["regra"]), texto(&c["cenario"]))).collect();
     let linhas = avaliar(&doc, &cenarios, &ler_resultados(&doc), &base);
     let na_baseline = cenarios.iter().filter(|c| base.marco(&doc, c).is_some_and(|m| m.estado == Estado::Passa)).count();
-    Ok(Dados { projeto: projeto::nome_do_projeto(&doc.projeto), linhas, historico: historico::ler(&doc), evidencia: link(pasta, &doc.relatorio), provas: link(pasta, &doc.provas), na_baseline, doc })
+    Ok(Dados { projeto: projeto::nome_do_projeto(&doc.projeto), linhas, ativos, historico: historico::ler(&doc), evidencia: link(pasta, &doc.relatorio), provas: link(pasta, &doc.provas), na_baseline, doc })
 }
 
 fn passos(e: Option<&Execucao>) -> String {
@@ -168,8 +171,15 @@ pub fn gerar(onde: &Path) -> Res<Resumo> {
     if docs.is_empty() {
         return uso("nenhuma prova rodou nesta pasta ainda");
     }
-    let mut achados: Vec<Achado> =
-        docs.iter().flat_map(|d| historico::pontos(&d.historico).into_iter().map(move |p| Achado { linha: d.linhas.iter().find(|l| l.regra.id == p.regra), d, p })).collect();
+    let mut achados: Vec<Achado> = docs
+        .iter()
+        .flat_map(|d| {
+            historico::pontos(&d.historico)
+                .into_iter()
+                .filter(|p| p.corrigido_em.is_some() || d.ativos.contains(&(p.regra.clone(), p.cenario.clone())))
+                .map(move |p| Achado { linha: d.linhas.iter().find(|l| l.regra.id == p.regra), d, p })
+        })
+        .collect();
     achados.sort_by_key(|a| (!a.urgente(), ordem(&a.p.falha.tipo)));
     let (abertos, corrigidos): (Vec<&Achado>, Vec<&Achado>) = achados.iter().partition(|a| a.p.corrigido_em.is_none());
     let linhas = || docs.iter().flat_map(|d| &d.linhas);

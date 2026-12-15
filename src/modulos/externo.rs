@@ -1,6 +1,7 @@
 //! Módulo de fora: qualquer programa que leia um JSON na entrada e escreva uma linha JSON por resultado.
 use super::Modulo;
 use crate::base::*;
+use crate::cenario::preencher;
 use crate::executor::Sessao;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,7 +26,7 @@ impl Externo {
         if comando.is_empty() || guia.is_empty() || !nome.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
             return uso(format!("módulo {nome}: precisa de nome em minúsculas, comando e guia"));
         }
-        Ok(Externo { nome: nome.into(), guia, comando, segundos: m["segundos"].as_u64().unwrap_or(60) })
+        Ok(Externo { nome: nome.into(), guia, comando, segundos: m["segundos"].as_u64().unwrap_or(60).clamp(1, 600) })
     }
 }
 
@@ -38,9 +39,10 @@ impl Modulo for Externo {
     }
 
     fn rodar(&self, v: &Value, s: &mut Sessao) -> Res<()> {
+        let valor = preencher(v, &s.vars)?;
         let cabecalhos = s.pedido(&json!({"api": "GET /"}))?.cabecalhos;
         let entrada = json!({
-            "valor": v, "tela": s.cfg.tela, "api": s.cfg.api, "dados": s.vars,
+            "valor": valor, "tela": s.cfg.tela, "api": s.cfg.api, "dados": s.vars,
             "cabecalhos": cabecalhos.into_iter().collect::<std::collections::BTreeMap<_, _>>(),
         });
         let erro = |e: String| falha(format!("módulo {}: {e}", self.nome));
@@ -86,6 +88,7 @@ impl Modulo for Externo {
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(_) => {
                     let _ = filho.kill();
+                    let _ = filho.wait();
                     return Err(erro(format!("não terminou em {} s", self.segundos)));
                 }
             }

@@ -177,6 +177,13 @@ fn provar_historia(doc: &Doc, novos: Option<&[Value]>, escolha: &Escolha, com_pa
         }
         historico::registrar(doc, &execucoes, id.map(String::from))?;
         limpar_prints(doc, &todos);
+    } else if novos.is_some() {
+        resultados = guardar_resultados(doc, &todos, &[])?;
+        let (_, mexeu) = Arc::make_mut(&mut base).somar(doc, &todos, &[], None);
+        if mexeu {
+            base.gravar(&doc.projeto)?;
+        }
+        limpar_prints(doc, &todos);
     }
     let linhas = avaliar(doc, &todos, &resultados, &base);
     escrever(doc, &linhas, commit.as_ref())?;

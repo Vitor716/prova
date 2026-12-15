@@ -33,8 +33,8 @@ pub fn anotar(tipo: &str, onde: &str, msg: &str) {
     }
 }
 
-pub fn ler(dias: i64) -> Vec<Relato> {
-    let desde = (chrono::Local::now() - chrono::TimeDelta::days(dias)).to_rfc3339();
+pub fn ler(dias: u32) -> Vec<Relato> {
+    let desde = (chrono::Local::now() - chrono::TimeDelta::days(i64::from(dias))).to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
     let mut arquivos: Vec<PathBuf> = std::fs::read_dir(pasta()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
     arquivos.sort();
     let mut l = vec![];
@@ -46,7 +46,7 @@ pub fn ler(dias: i64) -> Vec<Relato> {
 }
 
 /// Junta os parecidos, trocando nomes e números, e mostra primeiro o que mais se repete.
-pub fn resumo(dias: i64) -> String {
+pub fn resumo(dias: u32) -> String {
     static VARIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|“[^”]*”|https?://\S+|\b[A-Z]+-\d+\b|\d+"#).unwrap());
     let todos = ler(dias);
     if todos.is_empty() {

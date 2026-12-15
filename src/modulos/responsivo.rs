@@ -52,15 +52,14 @@ impl Modulo for Responsivo {
             s.aba()?.tamanho(largura, if celular { 780 } else { 800 }).map_err(falha)?;
             // Sem rota, mede a tela em que o `dado` parou: depois de entrar, fechar um aviso ou abrir um menu.
             match &rota {
-                Some(r) => {
-                    s.agir(&json!({ "abrir": r }), true)?;
-                    let status = s.aba()?.status();
-                    if status >= 400 {
-                        return Err(falha(format!("{r} devolveu {status}; medir uma página de erro não prova nada")));
-                    }
-                }
+                Some(r) => s.agir(&json!({ "abrir": r }), true)?,
                 None if s.aba()?.em_branco() => return Err(falha("diga a rota em abrir ou chegue na tela pelos passos de dado")),
                 None => std::thread::sleep(Duration::from_millis(200)),
+            }
+            let status = s.aba()?.status();
+            if status >= 400 {
+                let onde = rota.as_deref().unwrap_or("a página");
+                return Err(falha(format!("{onde} devolveu {status}; medir uma página de erro não prova nada")));
             }
             let aba = s.aba()?;
             aba.quieta(Duration::from_secs(3)).map_err(falha)?;

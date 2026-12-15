@@ -25,17 +25,22 @@ Reescrita em Rust. Não precisa mais de Node nem de Playwright.
 
 ### Corrigido antes de publicar, na revisão do código
 Casos em que a prova ficaria verde sem ter provado:
-- `nao_contem` passava quando a API devolvia erro ou quando o caminho em `em` não existia.
-- `responsivo` aprovava uma página de erro.
+- `nao_contem` passava quando a API devolvia erro, quando o caminho em `em` não existia ou quando esperava JSON em uma resposta que não era JSON.
+- `responsivo` aprovava uma página de erro (inclusive vinda do `dado`).
 - Uma parte `manual` escondia a falha de um cenário da mesma regra.
 - Regra inexistente em um projeto inteiro saía com 0.
 - Um defeito interno no meio de um projeto sumia do resumo.
+- Tipos inválidos em conferências (`cabecalhos_recebidos`, `ordem`, `ate`, etc.) e em `stress` (`p95`, `sucessos`, `aceita`, `erros`) eram ignorados em silêncio.
+- Texto dentro de elemento oculto (`display:none` ou `visibility:hidden`) podia passar em `ver`.
 
 Outros:
 - Bloco que chama a si mesmo derrubava o servidor MCP.
-- Baseline com conflito de git era tratada como vazia e apagada.
+- Baseline com conflito de git era tratada como vazia e apagada; cache da baseline agora é limpo ao gravar.
 - Histórias de mesmo nome em pastas diferentes dividiam a mesma baseline.
-- `stress` aceitava endereço de fora que começasse como IP interno, por exemplo `10.empresa.com`.
+- `stress` aceitava endereço de fora que começasse como IP interno (ex. `10.empresa.com`) e não expandia `{{variável}}` na rota sem `corpo`.
+- Apagar o último cenário de uma regra agora limpa também baseline, `resultados.json`, prints e pontos em aberto no painel.
+- `com_repeticao` checa todas as conferências antes de repetir, `resposta` sem chamada prévia não vira `erro interno`, e login em várias etapas expande cabeçalhos do passo.
+- Workflow de publicação agora só cria a release depois que todos os sistemas passam nos testes e no clippy.
 
 ## 0.3.0
 

@@ -582,3 +582,81 @@ fn modulo_que_escreve_muito_erro_nao_e_interrompido() {
     std::fs::write(p.pasta.join("barulho.cmd"), "@echo off\r\nfor /L %%i in (1,1,3000) do @echo barulho barulho barulho 1>&2\r\necho {\"conferir\":\"fim\",\"problema\":null}\r\n").unwrap();
     passou(&p.um(json!({"ping": 1})));
 }
+
+#[test]
+fn nao_contem_em_resposta_nao_json_nao_passa() {
+    let p = Projeto::novo();
+    let t = p.um(json!({"quando": "GET /boa", "entao": {"nao_contem": {"cpf": "1"}}}));
+    tem(&t, "a resposta não é JSON");
+    passou(&p.um(json!({"quando": "GET /boa", "entao": {"nao_contem": "Inexistente"}})));
+}
+
+#[test]
+fn tipos_invalidos_em_conferencia_e_stress_sao_recusados() {
+    let p = Projeto::novo();
+    for (caso, esperado) in [
+        (json!({"quando": "GET /nome", "entao": [{"resposta": {"cabecalhos_recebidos": {}}}]}), "cabecalhos_recebidos"),
+        (json!({"quando": "GET /nome", "entao": [{"resposta": {"ordem": 123}}]}), "ordem"),
+        (json!({"quando": "GET /nome", "entao": [{"api": "GET /nome", "status": 200, "ate": "5"}]}), "ate"),
+        (json!({"stress": {"api": "GET /nome", "vezes": 2, "p95": "500"}}), "p95"),
+        (json!({"stress": {"api": "GET /nome", "vezes": 2, "sucessos": "1"}}), "sucessos"),
+        (json!({"stress": {"api": "GET /nome", "vezes": 2, "aceita": 200}}), "aceita"),
+    ] {
+        tem(&p.um(caso), esperado);
+    }
+}
+
+#[test]
+fn stress_expande_variaveis_na_rota_sem_corpo() {
+    let url = servidor(|p| dados(if p.rota == "/carros?placa=ABC123" { 200 } else { 400 }, json!({})));
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("api: {url}\n"));
+    passou(&p.um(json!({"dados": {"placa": "ABC123"}, "stress": {"api": "GET /carros?placa={{placa}}", "pessoas": 2, "vezes": 4}})));
+}
+
+#[test]
+fn responsivo_sem_abrir_barra_pagina_de_erro() {
+    let url = servidor(|_| Volta { status: 500, ..html("<h1>Erro</h1>") });
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("tela: {url}\n"));
+    tem(&p.um(json!({"dado": [{"abrir": "/x"}], "responsivo": {"larguras": [360]}})), "devolveu 500");
+}
+
+#[test]
+fn apagar_ultimo_cenario_limpa_baseline_resultados_e_painel() {
+    let p = Projeto::novo();
+    tem(&p.um(json!({"quando": "GET /nome", "entao": {"status": 201}})), "status 200");
+    let t = p.provar(json!({"cenarios": [{"regra": "RN-01", "cenario": "x", "apagar": true}]}));
+    tem(&t, "RN-01 sem cenário");
+    let b: Value = serde_json::from_str(&p.ler("prova-baseline.json")).unwrap();
+    assert!(b["cenarios"].as_object().unwrap().is_empty(), "{b}");
+    assert_eq!(p.ler("X-provas/resultados.json"), "[]");
+    let (resumo, codigo) = cli(&MCP.projetos, &["painel", &p.pasta.to_string_lossy()]);
+    assert_eq!(codigo, 0, "{resumo}");
+    tem(&resumo, "0 abertos, 0 corrigidos");
+}
+
+#[test]
+fn texto_oculto_nao_passa_em_ver() {
+    let url = servidor(|_| html(r#"<div><span>Carro</span><span style="display:none"> cadastrado</span></div><p style="visibility:hidden">Secreto</p>"#));
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("tela: {url}\nespera: 1\nrepetir: false\n"));
+    tem(&p.um(json!({"quando": {"abrir": "/"}, "entao": {"ver": "Carro cadastrado"}})), "não apareceu");
+    tem(&p.um(json!({"quando": {"abrir": "/"}, "entao": {"ver": "Secreto"}})), "não apareceu");
+    passou(&p.um(json!({"quando": {"abrir": "/"}, "entao": {"ver": "Carro"}})));
+}
+
+#[test]
+fn resposta_sem_chamada_previa_nao_e_erro_interno() {
+    let p = Projeto::novo();
+    let t = p.um(json!({"quando": [{"abrir": "/boa"}], "entao": [{"resposta": {"status": 200}}]}));
+    tem(&t, "[resultado diferente]");
+    assert!(!t.contains("[erro interno]"), "{t}");
+}
+
+#[test]
+fn login_em_duas_etapas_usa_cabecalho_com_variavel_no_passo() {
+    let a = &*APP;
+    let p = Projeto::com(
+        "### RN-01 — a\n- b\n",
+        &format!("api: {a}\nlogin:\n  - api: POST /auth\n    corpo: {{ quem: ana }}\n  - guardar: {{ chave: accessToken }}\n  - api: GET /eu\n    cabecalhos: {{ Authorization: \"Bearer {{{{chave}}}}\" }}\n    contem: {{ quem: ana }}\n"),
+    );
+    passou(&p.um(json!({"quando": "GET /nome", "entao": {"status": 200}})));
+}

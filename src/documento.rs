@@ -153,7 +153,9 @@ impl Cfg {
 
     pub fn ocultar(&self, texto: &str) -> String {
         let mut t = texto.to_string();
-        for s in self.segredos.lock().unwrap().iter().filter(|s| !s.is_empty()) {
+        let mut lista: Vec<String> = self.segredos.lock().unwrap().iter().filter(|s| !s.is_empty()).cloned().collect();
+        lista.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        for s in &lista {
             if t.contains(s.as_str()) {
                 t = t.replace(s.as_str(), "•••");
             }
@@ -212,5 +214,29 @@ mod testes {
         assert_eq!(par("| ID | Regra |\n|---|---|\n| RN-01 | a | b |"), [um("RN-01", "a; b")]);
         assert_eq!(par("### RNF-01 — carga"), [um("RNF-01", "carga")]);
         assert!(ler_regras("### RN-01 a\n### RN-01 b").unwrap_err().msg.contains("mais de uma vez"));
+    }
+    #[test]
+    fn oculta_segredo_maior_antes_do_menor() {
+        let cfg = Cfg {
+            pasta: PathBuf::new(),
+            repositorio: None,
+            tela: None,
+            api: String::new(),
+            apis: Map::new(),
+            cabecalhos: Map::new(),
+            login: vec![],
+            blocos: Map::new(),
+            modulos: Map::new(),
+            permitir_carga: vec![],
+            espera: 1.0,
+            navegador: None,
+            visivel: false,
+            idioma: "pt-BR".into(),
+            repetir: false,
+            paralelo: 1,
+            segredos: Mutex::new(vec!["segredo".into(), "segredo-completo".into()]),
+            esconder: vec![],
+        };
+        assert_eq!(cfg.ocultar("valor=segredo-completo"), "valor=•••");
     }
 }

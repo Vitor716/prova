@@ -191,10 +191,14 @@ pub fn conferir(r: Option<&Resposta>, pede: &Value) -> Option<String> {
     {
         return Some(alvo.map_or("não está na resposta".into(), |a| o_que_veio(a, x)));
     }
-    if let Some(x) = pede.get("nao_contem")
-        && tem(x)
-    {
-        return Some("está na resposta".into());
+    if let Some(x) = pede.get("nao_contem") {
+        let precisa_json = x.as_str().is_none_or(|s| formato(s, &Value::Null).is_some());
+        if precisa_json && alvo.is_none() {
+            return Some("a resposta não é JSON".into());
+        }
+        if tem(x) {
+            return Some("está na resposta".into());
+        }
     }
     for (nome, valor) in pede["cabecalhos_recebidos"].as_object().into_iter().flatten() {
         let veio: Vec<&str> = r.cabecalhos.iter().filter(|(k, _)| k.eq_ignore_ascii_case(nome)).map(|(_, v)| v.as_str()).collect();
@@ -208,8 +212,11 @@ pub fn conferir(r: Option<&Resposta>, pede: &Value) -> Option<String> {
 
 /// Diz em palavras simples que tipo de defeito apareceu. Só compara os números; não usa IA.
 pub fn tipo_da_falha(r: Option<&Resposta>, pede: &Value) -> &'static str {
-    let Some(r) = r.filter(|r| r.status < 500) else { return "erro interno" };
-    let s = pede.get("status").map(|s| s.get(0).unwrap_or(s)).and_then(Value::as_u64).unwrap_or(200);
+    let Some(r) = r else { return "resultado diferente" };
+    if r.status >= 500 {
+        return "erro interno";
+    }
+    let s = pede.get("status").map(|s| s.get(0).unwrap_or(s)).and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(200);
     if s >= 400 && r.status < 400 {
         return "aceitou o que devia barrar";
     }

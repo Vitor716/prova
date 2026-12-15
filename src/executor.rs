@@ -10,7 +10,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -216,9 +216,20 @@ impl<'a> Sessao<'a> {
         let mut cabecalhos: Vec<(String, String)> = vec![];
         let do_passo = passo["cabecalhos"].as_object();
         let do_projeto = self.cfg.cabecalhos.iter().filter(|(k, _)| !do_passo.is_some_and(|p| p.keys().any(|x| x.eq_ignore_ascii_case(k))));
-        for (nome, modelo) in do_projeto.chain(do_passo.into_iter().flatten()) {
-            // null tira o cabeçalho, para provar o acesso sem login; no login, o token ainda não existe.
-            if modelo.is_null() || (self.entrando && texto(modelo).contains("{{")) {
+        for (nome, modelo) in do_projeto {
+            if modelo.is_null() {
+                continue;
+            }
+            match preencher(modelo, &self.vars) {
+                Ok(v) => cabecalhos.push((nome.clone(), texto(&v))),
+                // No login, o token configurado em cabecalhos do projeto ainda pode não existir.
+                Err(_) if self.entrando => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        for (nome, modelo) in do_passo.into_iter().flatten() {
+            // null tira o cabeçalho, para provar o acesso sem login.
+            if modelo.is_null() {
                 continue;
             }
             cabecalhos.push((nome.clone(), texto(&preencher(modelo, &self.vars)?)));
@@ -657,7 +668,7 @@ impl<'a> Ambiente<'a> {
         };
         // Falhou: roda mais uma vez, sem prints. Se passar, a falha vai e volta, e isso é outro tipo de problema.
         // Aceitar ou mostrar o que não devia uma única vez já é defeito, e repetir com o dado gravado o esconderia.
-        let certeza = r.conferencias.iter().find(|x| x.problema.is_some()).is_some_and(|x| x.tipo.starts_with("aceitou") || x.tipo.starts_with("mostrou"));
+        let certeza = r.conferencias.iter().any(|x| x.problema.is_some() && (x.tipo.starts_with("aceitou") || x.tipo.starts_with("mostrou")));
         // Repetir não muda nada se a opção não existe, e quem não respondeu em 30 s faria a pessoa esperar mais 30.
         let inutil = r.erro.as_deref().is_some_and(|e| e.contains(http::MUDO) || e.contains(tela::SEM_OPCAO));
         if !r.ok && modulo.is_none() && !certeza && !inutil && self.cfg.repetir && self.cenario(a, modulo, None)?.ok {
@@ -741,7 +752,7 @@ fn conferir_no_ar(cfg: &Cfg) -> Res<()> {
         let l: Vec<_> = urls.iter().map(|u| e.spawn(move || (!http::esta_no_ar(u)).then(|| u.to_string()))).collect();
         l.into_iter().filter_map(|l| l.join().ok().flatten()).collect::<Vec<_>>()
     });
-    if fora.is_empty() { Ok(()) } else { uso(format!("a aplicação não respondeu em {}. Suba o ambiente de teste e rode de novo", fora.join(" e "))) }
+    if fora.is_empty() { Ok(()) } else { uso(cfg.ocultar(&format!("a aplicação não respondeu em {}. Suba o ambiente de teste e rode de novo", fora.join(" e ")))) }
 }
 
 pub fn rodar(cfg: &Cfg, modulos: &Modulos, alvos: &[Alvo], prints: &Path) -> Res<Vec<Execucao>> {
@@ -757,18 +768,22 @@ pub fn rodar(cfg: &Cfg, modulos: &Modulos, alvos: &[Alvo], prints: &Path) -> Res
         }
     }
     let saidas: Vec<Mutex<Option<Res<Execucao>>>> = alvos.iter().map(|_| Mutex::new(None)).collect();
+    let parou = AtomicBool::new(false);
     // O que mede tempo roda depois, sozinho.
     let (sozinhos, juntos): (Vec<usize>, Vec<usize>) = (0..alvos.len()).partition(|i| cfg.paralelo > 1 && do_cenario(alvos[*i].cenario, modulos).is_some_and(|m| m.exclusivo()));
     for (grupo, linhas) in [(&juntos, cfg.paralelo.min(juntos.len())), (&sozinhos, 1)] {
+        if parou.load(Ordering::Acquire) {
+            break;
+        }
         let proximo = AtomicUsize::new(0);
         let trabalhar = || {
-            while let Some(i) = grupo.get(proximo.fetch_add(1, Ordering::Relaxed)) {
+            while !parou.load(Ordering::Acquire) {
+                let Some(i) = grupo.get(proximo.fetch_add(1, Ordering::Relaxed)) else { break };
                 let r = ambiente.com_repeticao(&alvos[*i], modulos, prints);
-                let parar = r.is_err();
-                *saidas[*i].lock().unwrap() = Some(r);
-                if parar {
-                    return;
+                if r.is_err() {
+                    parou.store(true, Ordering::Release);
                 }
+                *saidas[*i].lock().unwrap() = Some(r);
             }
         };
         if linhas <= 1 {
@@ -778,11 +793,16 @@ pub fn rodar(cfg: &Cfg, modulos: &Modulos, alvos: &[Alvo], prints: &Path) -> Res
         }
     }
     let mut l = vec![];
+    let mut faltou = false;
     for s in saidas {
         match s.into_inner().unwrap_or_else(|e| e.into_inner()) {
-            Some(r) => l.push(r?),
-            None => return Err(falha("um cenário parou antes de terminar")),
+            Some(Ok(e)) => l.push(e),
+            Some(Err(e)) => return Err(e),
+            None => faltou = true,
         }
+    }
+    if faltou {
+        return Err(falha("um cenário parou antes de terminar"));
     }
     Ok(l)
 }

@@ -30,9 +30,15 @@
   const textoDe = (e, memoria) => {
     if (memoria.has(e)) return memoria.get(e);
     let t = "";
-    if (e.tagName === "INPUT" && /^(submit|button|reset)$/.test(e.type)) t = e.value;
-    else if (!MUDOS.has(e.tagName)) {
-      for (const raiz of [e.shadowRoot, e]) for (const n of raiz?.childNodes ?? []) t += n.nodeType === 3 ? n.data : n.nodeType === 1 ? textoDe(n, memoria) : "";
+    if (!MUDOS.has(e.tagName)) {
+      const s = getComputedStyle(e);
+      if (s.display !== "none") {
+        if (e.tagName === "INPUT" && /^(submit|button|reset)$/.test(e.type)) t = s.visibility === "visible" ? e.value : "";
+        else {
+          const v = s.visibility === "visible";
+          for (const raiz of [e.shadowRoot, e]) for (const n of raiz?.childNodes ?? []) t += n.nodeType === 3 ? (v ? n.data : "") : n.nodeType === 1 ? textoDe(n, memoria) : "";
+        }
+      }
     }
     memoria.set(e, t);
     return t;
@@ -204,9 +210,12 @@
       const t0 = performance.now();
       const a = await achar("campo", nome, ms);
       if (a.erro) return a;
-      const e = a.e;
-      const pronto = await insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => (!desabilitado(e) && !e.readOnly ? true : acabou ? false : undefined));
-      if (!pronto) return { erro: "desabilitado" };
+      let e = a.e;
+      const pronto = await insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => {
+        if (!e.isConnected) { const v = tentar("campo", nome); if (v.length !== 1) return acabou ? "nada" : undefined; e = v[0]; }
+        return !desabilitado(e) && !e.readOnly ? true : acabou ? "desabilitado" : undefined;
+      });
+      if (pronto !== true) return { erro: pronto };
       if (/^(checkbox|radio)$/.test(e.type) || e.tagName === "SELECT") return { erro: "use", acao: e.tagName === "SELECT" ? "escolher" : "marcar" };
       // Lista feita com div: também se escolhe, não se digita.
       if (/^(combobox|listbox)$/.test(papelDe(e)) && !/^(INPUT|TEXTAREA)$/.test(e.tagName) && !e.isContentEditable) return { erro: "use", acao: "escolher" };
@@ -215,8 +224,9 @@
       e.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       e.focus();
       if (/^(date|time|datetime-local|month|week|color|range)$/.test(e.type)) {
+        const igual = e.type === "color" ? (a, b) => a.toLowerCase() === b.toLowerCase() : (a, b) => a === b;
         e.value = valor;
-        if (e.value !== valor) return { erro: "formato", tipo: e.type };
+        if (!igual(e.value, valor)) return { erro: "formato", tipo: e.type };
         mudou(e, "input", "change");
         return {};
       }
@@ -229,9 +239,10 @@
       const t0 = performance.now();
       const a = await achar("campo", nome, ms);
       if (a.erro) return a;
-      const e = (atual = a.e);
+      let e = (atual = a.e);
       if (e.tagName !== "SELECT") return { abrir: true };
       return insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => {
+        if (!e.isConnected) { const v = tentar("campo", nome); if (v.length !== 1) return acabou ? { erro: "nada" } : undefined; e = atual = v[0]; if (e.tagName !== "SELECT") return { abrir: true }; }
         if (desabilitado(e)) return acabou ? { erro: "desabilitado" } : undefined;
         const l = [...e.options];
         const o = l.find((x) => norma(x.label || x.text) === norma(opcao)) ?? l.find((x) => x.value === opcao);
@@ -255,10 +266,11 @@
       const t0 = performance.now();
       const a = await achar("campo", nome, ms);
       if (a.erro) return a;
-      atual = a.e;
-      const ler = (e) => (e.tagName === "SELECT" ? [e.value, norma(e.selectedOptions[0]?.label)] : [e.value ?? norma(e.innerText)]);
+      let e = (atual = a.e);
+      const ler = (el) => (el.tagName === "SELECT" ? [el.value, norma(el.selectedOptions[0]?.label)] : [el.value ?? norma(el.innerText)]);
       return insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => {
-        const l = ler(a.e);
+        if (!e.isConnected) { const v = tentar("campo", nome); if (v.length !== 1) return acabou ? { erro: "nada" } : undefined; e = atual = v[0]; }
+        const l = ler(e);
         if (l.includes(esperado)) return {};
         if (acabou) return { veio: l.at(-1) };
       });
