@@ -250,6 +250,7 @@ pub struct Chrome {
     filho: Mutex<Child>,
     agente: String,
     _trava: std::fs::File,
+    _guardiao: Guardiao,
     #[cfg(windows)]
     _grupo: Grupo,
 }
@@ -361,7 +362,7 @@ impl Chrome {
                 Ok(())
             });
         }
-        let mut filho = nascer(c).map_err(|e| e.to_string())?;
+        let (mut filho, guardiao) = nascer(c).map_err(|e| e.to_string())?;
         #[cfg(windows)]
         let grupo = Grupo::com(&filho);
         let (tx, rx) = sync_channel(1);
@@ -394,6 +395,7 @@ impl Chrome {
             filho: Mutex::new(filho),
             agente,
             _trava: trava,
+            _guardiao: guardiao,
             #[cfg(windows)]
             _grupo: grupo,
         })
@@ -408,8 +410,18 @@ impl Chrome {
         let c = &self.conexao;
         let p = |m: &str, v: Value| c.pedir("", m, v, NAVEGACAO);
         let contexto = p("Target.createBrowserContext", json!({"disposeOnDetach": true}))?["browserContextId"].as_str().unwrap_or("").to_string();
-        let alvo = p("Target.createTarget", json!({"url": "about:blank", "browserContextId": contexto, "width": largura, "height": altura, "background": true}))?["targetId"].as_str().unwrap_or("").to_string();
-        let sessao = p("Target.attachToTarget", json!({"targetId": alvo, "flatten": true}))?["sessionId"].as_str().unwrap_or("").to_string();
+        let limpar = |e: String| {
+            let _ = c.mandar("", "Target.disposeBrowserContext", json!({"browserContextId": contexto}));
+            Err(e)
+        };
+        let alvo = match p("Target.createTarget", json!({"url": "about:blank", "browserContextId": contexto, "width": largura, "height": altura, "background": true})) {
+            Ok(v) => v["targetId"].as_str().unwrap_or("").to_string(),
+            Err(e) => return limpar(e),
+        };
+        let sessao = match p("Target.attachToTarget", json!({"targetId": alvo, "flatten": true})) {
+            Ok(v) => v["sessionId"].as_str().unwrap_or("").to_string(),
+            Err(e) => return limpar(e),
+        };
         let estado = Arc::new(Estado::default());
         // O quadro principal tem o mesmo código do alvo.
         estado.0.lock().unwrap().quadro = alvo.clone();
@@ -429,20 +441,27 @@ impl Chrome {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn nascer(mut c: Command) -> std::io::Result<Child> {
-    c.spawn()
+type Guardiao = ();
+#[cfg(not(target_os = "linux"))]
+fn nascer(mut c: Command) -> std::io::Result<(Child, Guardiao)> {
+    c.spawn().map(|f| (f, ()))
 }
-/// No Linux o navegador morre junto com a linha de execução que o criou, então ela não pode acabar.
+/// No Linux o navegador morre junto com a linha de execução que o criou; ao soltar o guardião, ela encerra junto.
 #[cfg(target_os = "linux")]
-fn nascer(mut c: Command) -> std::io::Result<Child> {
+type Guardiao = SyncSender<()>;
+#[cfg(target_os = "linux")]
+fn nascer(mut c: Command) -> std::io::Result<(Child, Guardiao)> {
     let (tx, rx) = sync_channel(1);
+    let (fim_tx, fim_rx) = sync_channel::<()>(0);
     std::thread::spawn(move || {
-        let _ = tx.send(c.spawn());
-        loop {
-            std::thread::park();
+        let ok = c.spawn();
+        let vivo = ok.is_ok();
+        let _ = tx.send(ok);
+        if vivo {
+            let _ = fim_rx.recv();
         }
     });
-    rx.recv().unwrap_or_else(|_| Err(std::io::Error::other("não criou o processo")))
+    rx.recv().unwrap_or_else(|_| Err(std::io::Error::other("não criou o processo"))).map(|f| (f, fim_tx))
 }
 
 impl Drop for Chrome {
@@ -659,6 +678,14 @@ impl Aba {
         let t = |tipo: &str| json!({"type": tipo, "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46});
         self.mandar("Input.dispatchKeyEvent", t("rawKeyDown"))?;
         self.pedir("Input.dispatchKeyEvent", t("keyUp"), NAVEGACAO).map(|_| ())
+    }
+    pub fn arquivo(&self, caminho: &Path) -> Result<(), String> {
+        let m = self.mundo()?;
+        let r = self.pedir("Runtime.evaluate", json!({"expression": "__prova.atual()", "contextId": m, "returnByValue": false}), NAVEGACAO)?;
+        let Some(id) = r["result"]["objectId"].as_str() else { return Err("não encontrei o campo de arquivo".into()) };
+        let res = self.pedir("DOM.setFileInputFiles", json!({"objectId": id, "files": [caminho.to_string_lossy()]}), NAVEGACAO).map(|_| ());
+        let _ = self.mandar("Runtime.releaseObject", json!({"objectId": id}));
+        res
     }
 
     pub fn foto(&self, inteira: bool) -> Result<Vec<u8>, String> {

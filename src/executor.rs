@@ -113,7 +113,6 @@ pub mod tela {
             "frente" => format!("{acao} \"{nome}\": outro elemento está na frente ({}); feche o aviso ou a janela antes", r["quem"].as_str().unwrap_or("")),
             "mexendo" => format!("{acao} \"{nome}\": não parou de se mexer em {espera} s"),
             "use" => format!("\"{nome}\" é uma caixa de marcar; use {{\"{nome}\":true}}"),
-            "arquivo" => format!("\"{nome}\" é um campo de arquivo, que a prova ainda não preenche"),
             "formato" => format!("\"{nome}\" não aceitou o valor; um campo {} recebe o formato do HTML, como 2026-12-31 ou 08:30", r["tipo"].as_str().unwrap_or("")),
             "opcao" => format!("escolher \"{nome}\": {SEM_OPCAO}. Tem: {}", r["tem"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
             outro => format!("{acao} \"{nome}\": {outro}"),
@@ -281,6 +280,21 @@ impl<'a> Sessao<'a> {
         self.registrar(&format!("Chamar {}", passo["api"].as_str().unwrap_or("")), Some(t));
     }
 
+    fn arquivo_permitido(&self, informado: &str) -> Res<PathBuf> {
+        let p = Path::new(informado);
+        let alvo = if p.is_absolute() { p.to_path_buf() } else { self.cfg.pasta.join(p) };
+        let real = std::fs::canonicalize(&alvo).map_err(|_| falha(format!("não encontrei o arquivo \"{informado}\"")))?;
+        if !real.is_file() {
+            return Err(falha(format!("\"{informado}\" não é um arquivo")));
+        }
+        let projeto = std::fs::canonicalize(&self.cfg.pasta).unwrap_or_else(|_| self.cfg.pasta.clone());
+        let repo = self.cfg.repositorio.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
+        if !real.starts_with(&projeto) && !repo.as_ref().is_some_and(|r| real.starts_with(r)) {
+            return Err(falha(format!("\"{informado}\": só é permitido enviar arquivos da pasta do projeto ou do repositório")));
+        }
+        Ok(crate::projeto::absoluto(&real))
+    }
+
     fn escolher(&mut self, campo: &str, opcao: &str) -> Res<()> {
         let antes = self.aba()?.marca();
         let r = self.js("escolher", json!([campo, opcao, self.ms()]))?;
@@ -337,6 +351,12 @@ impl<'a> Sessao<'a> {
                         continue;
                     }
                     let r = self.certo("preencher", campo, r)?;
+                    if r["arquivo"] == true {
+                        let caminho = self.arquivo_permitido(&valor)?;
+                        self.aba()?.arquivo(&caminho).map_err(falha)?;
+                        self.registrar(&format!("Enviar arquivo {valor} em {campo}"), None);
+                        continue;
+                    }
                     if r["digitar"] == true {
                         let aba = self.aba()?;
                         if !valor.is_empty() { aba.digitar(&valor).map_err(falha)? } else if r["vazio"] != true { aba.apagar().map_err(falha)? }

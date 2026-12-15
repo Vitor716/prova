@@ -56,7 +56,7 @@ Uma regra pode ter vários cenários e uma parte `manual`. Se um cenário falhar
 |---|---|
 | `"abrir": "/rota"` | Abre a tela |
 | `"clicar": "Salvar"` | Clica pelo texto do botão ou link |
-| `"Rótulo": "valor"` | Preenche o campo, ou escolhe na lista |
+| `"Rótulo": "valor"` | Preenche o campo, escolhe na lista ou envia um arquivo (da pasta do projeto ou do repositório) |
 | `"Rótulo": true` | Marca a caixa |
 | `"POST /rota": { … }` | Chama a API com esse corpo. `"GET /rota": null` chama sem corpo |
 | `"guardar": { "id": "dados.id" }` | Guarda um valor da última resposta para usar como `{{id}}` |

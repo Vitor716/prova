@@ -660,3 +660,48 @@ fn login_em_duas_etapas_usa_cabecalho_com_variavel_no_passo() {
     );
     passou(&p.um(json!({"quando": "GET /nome", "entao": {"status": 200}})));
 }
+
+#[test]
+fn valor_confere_checkbox_marcado_e_desmarcado() {
+    let p = Projeto::novo();
+    passou(&p.um(json!({"quando": {"abrir": "/tela"}, "entao": {"Aceito": false}})));
+    passou(&p.um(json!({"quando": {"abrir": "/tela", "Aceito": true}, "entao": {"Aceito": true}})));
+    tem(&p.um(json!({"quando": {"abrir": "/tela", "Aceito": true}, "entao": {"Aceito": false}})), "Aceito tem \"true\"");
+}
+
+#[test]
+fn upload_envia_arquivo_do_projeto_e_bloqueia_de_fora() {
+    let url = servidor(|_| html(r#"<label>Anexo<input type=file onchange="r.textContent=this.files[0]?.name??''"></label><p id=r></p>"#));
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("tela: {url}\nespera: 1\nrepetir: false\n"));
+    std::fs::write(p.pasta.join("anexo.txt"), "oi").unwrap();
+    passou(&p.um(json!({"quando": {"abrir": "/", "Anexo": "anexo.txt"}, "entao": {"ver": "anexo.txt"}})));
+    let fora = pasta().join("segredo.txt");
+    std::fs::write(&fora, "nao pode").unwrap();
+    tem(&p.um(json!({"quando": {"abrir": "/", "Anexo": fora.to_string_lossy()}, "entao": {"ver": "segredo.txt"}})), "só é permitido enviar arquivos da pasta do projeto ou do repositório");
+}
+
+#[test]
+fn interage_com_iframe_do_mesmo_dominio() {
+    let url = servidor(|p| match p.rota.as_str() {
+        "/quadro" => html(r#"<label>Campo<input></label><button onclick="r.textContent='dentro '+document.querySelector('input').value">Enviar</button><p id=r></p>"#),
+        _ => html(r#"<h1>Fora</h1><iframe src="/quadro" style="width:400px;height:200px;border:0"></iframe>"#),
+    });
+    let p = Projeto::com("### RN-01 — a\n- b\n", &format!("tela: {url}\nespera: 2\n"));
+    let (lista, erro) = MCP.chamar("tela", json!({"entendimento": p.doc(), "passos": [{"abrir": "/"}]}));
+    assert!(!erro, "{lista}");
+    tem(&lista, "textbox \"Campo\"");
+    tem(&lista, "button \"Enviar\"");
+    passou(&p.um(json!({"quando": {"abrir": "/", "Campo": "oi", "clicar": "Enviar"}, "entao": {"ver": "dentro oi", "Campo": "oi"}})));
+}
+
+#[test]
+fn painel_diferencia_falha_aceita_por_enquanto() {
+    let p = Projeto::novo();
+    tem(&p.um(json!({"quando": "GET /nome", "entao": {"status": 201}})), "status 200");
+    tem(&cli(&MCP.projetos, &["baseline", &p.pasta.to_string_lossy(), "--aceitar"]).0, "aceita por enquanto");
+    let (resumo, codigo) = cli(&MCP.projetos, &["painel", &p.pasta.to_string_lossy()]);
+    assert_eq!(codigo, 0, "{resumo}");
+    let html = p.ler("prova-painel.html");
+    tem(&html, "aceita por enquanto");
+    tem(&html, "abertos agora (1 aceito)");
+}

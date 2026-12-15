@@ -74,6 +74,7 @@ struct Dados {
     projeto: String,
     linhas: Vec<Linha>,
     ativos: HashSet<(String, String)>,
+    conhecidas: HashSet<(String, String)>,
     historico: Vec<Vez>,
     evidencia: String,
     provas: String,
@@ -85,9 +86,14 @@ fn ler(arquivo: &Path, pasta: &Path) -> Res<Dados> {
     let base = Baseline::ler(&doc.projeto)?;
     let cenarios = doc.ler_cenarios()?;
     let ativos: HashSet<(String, String)> = cenarios.iter().map(|c| (texto(&c["regra"]), texto(&c["cenario"]))).collect();
+    let conhecidas: HashSet<(String, String)> = cenarios
+        .iter()
+        .filter(|c| base.marco(&doc, c).is_some_and(|m| m.estado == Estado::Conhecida && m.assinatura == doc.assinatura(c)))
+        .map(|c| (texto(&c["regra"]), texto(&c["cenario"])))
+        .collect();
     let linhas = avaliar(&doc, &cenarios, &ler_resultados(&doc), &base);
     let na_baseline = cenarios.iter().filter(|c| base.marco(&doc, c).is_some_and(|m| m.estado == Estado::Passa)).count();
-    Ok(Dados { projeto: projeto::nome_do_projeto(&doc.projeto), linhas, ativos, historico: historico::ler(&doc), evidencia: link(pasta, &doc.relatorio), provas: link(pasta, &doc.provas), na_baseline, doc })
+    Ok(Dados { projeto: projeto::nome_do_projeto(&doc.projeto), linhas, ativos, conhecidas, historico: historico::ler(&doc), evidencia: link(pasta, &doc.relatorio), provas: link(pasta, &doc.provas), na_baseline, doc })
 }
 
 fn passos(e: Option<&Execucao>) -> String {
@@ -105,6 +111,9 @@ impl Achado<'_> {
     fn urgente(&self) -> bool {
         self.linha.is_some_and(|l| urgente(&l.regra))
     }
+    fn conhecida(&self) -> bool {
+        self.d.conhecidas.contains(&(self.p.regra.clone(), self.p.cenario.clone()))
+    }
     fn nome(&self) -> &str {
         self.linha.map_or("", |l| &l.regra.nome)
     }
@@ -114,9 +123,11 @@ impl Achado<'_> {
         let execucao = self.linha.and_then(|l| l.execucoes.iter().find(|e| e.cenario == p.cenario));
         let regra: String = self.linha.map_or(String::new(), |l| l.regra.pedido.iter().map(|x| format!("<li>{}</li>", h(&limpar(x)))).collect());
         format!(
-            r#"<li class="erro {}"><p class="topo">{}{}{}<span class="onde">{} · {}</span></p><h3>{}</h3><dl>{}{}{}{}</dl><details><summary>Ver a regra</summary><ul>{regra}</ul></details>{}<p class="rodape">Cenário “{}” · desde {} · <a href="{}">documento de provas</a></p></li>"#,
+            r#"<li class="erro {}{}"><p class="topo">{}{}{}{}<span class="onde">{} · {}</span></p><h3>{}</h3><dl>{}{}{}{}</dl><details><summary>Ver a regra</summary><ul>{regra}</ul></details>{}<p class="rodape">Cenário “{}” · desde {} · <a href="{}">documento de provas</a></p></li>"#,
             gravidade(&f.tipo),
+            if self.conhecida() { " aceita" } else { "" },
             etiqueta(&f.tipo),
+            if self.conhecida() { r#"<span class="conhecida">aceita por enquanto</span>"# } else { "" },
             if p.voltou { r#"<span class="voltou">voltou a falhar</span>"# } else { "" },
             if self.urgente() { r#"<span class="voltou">gravidade alta</span>"# } else { "" },
             h(&self.d.projeto),
@@ -180,8 +191,9 @@ pub fn gerar(onde: &Path) -> Res<Resumo> {
                 .map(move |p| Achado { linha: d.linhas.iter().find(|l| l.regra.id == p.regra), d, p })
         })
         .collect();
-    achados.sort_by_key(|a| (!a.urgente(), ordem(&a.p.falha.tipo)));
+    achados.sort_by_key(|a| (a.conhecida(), !a.urgente(), ordem(&a.p.falha.tipo)));
     let (abertos, corrigidos): (Vec<&Achado>, Vec<&Achado>) = achados.iter().partition(|a| a.p.corrigido_em.is_none());
+    let aceitas = abertos.iter().filter(|a| a.conhecida()).count();
     let linhas = || docs.iter().flat_map(|d| &d.linhas);
     let provadas = linhas().filter(|l| l.marca == Marca::Provada).count();
     let execucoes: Vec<(&Dados, &Linha, &Execucao)> = docs.iter().flat_map(|d| d.linhas.iter().flat_map(move |l| l.execucoes.iter().map(move |e| (d, l, e)))).collect();
@@ -257,7 +269,10 @@ pub fn gerar(onde: &Path) -> Res<Resumo> {
         projetos = plural(nomes.len(), "projeto", "projetos"),
         quando = h(&dia_hora(ultima)),
         numeros = [
-            numero(abertos.len().to_string(), "abertos agora"),
+            numero(
+                abertos.len().to_string(),
+                &if aceitas > 0 { format!("abertos agora ({})", plural(aceitas, "aceito", "aceitos")) } else { "abertos agora".into() },
+            ),
             numero(corrigidos.len().to_string(), "corrigidos"),
             numero(format!("{provadas}/{}", linhas().count()), "regras provadas"),
             numero(docs.iter().map(|d| d.na_baseline).sum::<usize>().to_string(), "cenários na baseline"),

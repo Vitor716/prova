@@ -5,13 +5,21 @@
   const norma = (s) => (s ?? "").replace(/[​­]/g, "").replace(/\s+/g, " ").trim();
   const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   const quadro = () => new Promise((r) => { const t = setTimeout(r, 40); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
-  const filhos = (e) => (e.shadowRoot ? [...e.shadowRoot.children, ...e.children] : [...e.children]);
+  const docDe = (e) => { if (e.tagName !== "IFRAME") return null; try { return e.contentDocument; } catch { return null; } };
+  const estilo = (e) => (e.ownerDocument?.defaultView ?? window).getComputedStyle(e);
+  const filhos = (e) => {
+    const d = docDe(e);
+    if (d?.body) return [d.body];
+    return e.shadowRoot ? [...e.shadowRoot.children, ...e.children] : [...e.children];
+  };
   const todos = () => {
     const saida = [];
     const anda = (raiz) => {
       for (const e of raiz.querySelectorAll("*")) {
         saida.push(e);
         if (e.shadowRoot) anda(e.shadowRoot);
+        const d = docDe(e);
+        if (d) anda(d);
       }
     };
     anda(document);
@@ -19,7 +27,9 @@
   };
   const visivel = (e) => {
     if (!e.isConnected) return false;
-    const s = getComputedStyle(e);
+    const f = e.ownerDocument?.defaultView?.frameElement;
+    if (f && !visivel(f)) return false;
+    const s = estilo(e);
     if (s.display === "contents") return filhos(e).some(visivel) || !!norma(e.textContent);
     if (!e.checkVisibility() || s.visibility !== "visible") return false;
     const r = e.getBoundingClientRect();
@@ -31,9 +41,10 @@
     if (memoria.has(e)) return memoria.get(e);
     let t = "";
     if (!MUDOS.has(e.tagName)) {
-      const s = getComputedStyle(e);
+      const s = estilo(e);
       if (s.display !== "none") {
-        if (e.tagName === "INPUT" && /^(submit|button|reset)$/.test(e.type)) t = s.visibility === "visible" ? e.value : "";
+        if (e.tagName === "IFRAME") t = docDe(e)?.body ? textoDe(docDe(e).body, memoria) : "";
+        else if (e.tagName === "INPUT" && /^(submit|button|reset)$/.test(e.type)) t = s.visibility === "visible" ? e.value : "";
         else {
           const v = s.visibility === "visible";
           for (const raiz of [e.shadowRoot, e]) for (const n of raiz?.childNodes ?? []) t += n.nodeType === 3 ? (v ? n.data : "") : n.nodeType === 1 ? textoDe(n, memoria) : "";
@@ -84,7 +95,7 @@
       for (const n of raiz?.childNodes ?? []) {
         if (n.nodeType === 3) t += n.data;
         else if (n.nodeType === 1 && !MUDOS.has(n.tagName)) {
-          const s = getComputedStyle(n);
+          const s = estilo(n);
           if (n.getAttribute("aria-hidden") === "true" || s.display === "none" || s.visibility === "hidden") continue;
           const dentro = n.getAttribute("aria-label") ?? (n.tagName === "IMG" ? n.alt : n.tagName === "svg" ? n.querySelector("title")?.textContent ?? "" : conteudo(n));
           t += s.display === "inline" ? dentro : ` ${dentro} `;
@@ -170,12 +181,45 @@
   };
   const desabilitado = (e) => e.matches(":disabled") || !!e.closest("[aria-disabled=true],[inert]");
   const dentro = (pai, e) => { for (let n = e; n; n = n.parentNode ?? n.host) if (n === pai) return true; return false; };
-  const noPonto = (x, y) => { let e = document.elementFromPoint(x, y); while (e?.shadowRoot) { const f = e.shadowRoot.elementFromPoint(x, y); if (!f || f === e) break; e = f; } return e; };
+  const deslocamento = (e) => {
+    let x = 0, y = 0;
+    for (let w = e.ownerDocument?.defaultView; w && w !== window; w = w.parent) {
+      const f = w.frameElement;
+      if (!f) break;
+      const r = f.getBoundingClientRect();
+      x += r.left; y += r.top;
+    }
+    return { x, y };
+  };
+  const noPonto = (x, y) => {
+    let ox = 0, oy = 0, e = document.elementFromPoint(x, y);
+    while (e) {
+      if (e.shadowRoot) {
+        const f = e.shadowRoot.elementFromPoint(x - ox, y - oy);
+        if (f && f !== e) { e = f; continue; }
+      }
+      const d = docDe(e);
+      if (d) {
+        const r = e.getBoundingClientRect();
+        ox += r.left; oy += r.top;
+        const f = d.elementFromPoint(x - ox, y - oy);
+        if (f && f !== e) { e = f; continue; }
+      }
+      break;
+    }
+    return e;
+  };
+  const ativo = () => {
+    let e = document.activeElement;
+    while (e && docDe(e)?.activeElement) e = docDe(e).activeElement;
+    return e;
+  };
   const rotuloCurto = (e) => `<${e.tagName.toLowerCase()}${e.id ? ` id="${e.id}"` : ""}${typeof e.className === "string" && e.className.trim() ? ` class="${e.className.trim().slice(0, 50)}"` : ""}>`;
   const mudou = (e, ...eventos) => eventos.forEach((n) => e.dispatchEvent(new Event(n, { bubbles: true, composed: true })));
   let atual = null;
 
   globalThis.__prova = {
+    atual: () => atual,
     // Onde clicar: visível, parado, habilitado e sem nada na frente.
     async alvo(tipo, nome, ms) {
       const t0 = performance.now();
@@ -186,9 +230,18 @@
         if (!e.isConnected) { const v = tentar(tipo, nome); if (v.length !== 1) return acabou ? { erro: "nada" } : undefined; e = v[0]; }
         if (desabilitado(e)) return acabou ? { erro: "desabilitado" } : undefined;
         const q = caixa(e) ?? e;
-        const onde = () => { const l = [...q.getClientRects()].filter((r) => r.width > 0 && r.height > 0); return l[0] ?? q.getBoundingClientRect(); };
+        const onde = () => {
+          const d = deslocamento(q);
+          const l = [...q.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          const b = l[0] ?? q.getBoundingClientRect();
+          return { x: b.x + d.x, y: b.y + d.y, left: b.left + d.x, top: b.top + d.y, right: b.right + d.x, bottom: b.bottom + d.y, width: b.width, height: b.height };
+        };
+        const rolar = () => {
+          for (let w = q.ownerDocument?.defaultView; w && w !== window; w = w.parent) w.frameElement?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+          q.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        };
         let r = onde();
-        if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) { q.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); r = onde(); }
+        if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) { rolar(); r = onde(); }
         await quadro();
         const s = onde();
         if (Math.abs(r.x - s.x) + Math.abs(r.y - s.y) + Math.abs(r.width - s.width) > 1) return acabou ? { erro: "mexendo" } : undefined;
@@ -196,7 +249,7 @@
         const y = (Math.max(s.top, 0) + Math.min(s.bottom, innerHeight)) / 2;
         const topo = noPonto(x, y);
         if (!topo || !(dentro(q, topo) || [...(e.labels ?? [])].some((l) => dentro(l, topo)))) {
-          q.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+          rolar();
           return acabou ? { erro: "frente", quem: topo ? rotuloCurto(topo) : "" } : undefined;
         }
         atual = e;
@@ -219,7 +272,11 @@
       if (/^(checkbox|radio)$/.test(e.type) || e.tagName === "SELECT") return { erro: "use", acao: e.tagName === "SELECT" ? "escolher" : "marcar" };
       // Lista feita com div: também se escolhe, não se digita.
       if (/^(combobox|listbox)$/.test(papelDe(e)) && !/^(INPUT|TEXTAREA)$/.test(e.tagName) && !e.isContentEditable) return { erro: "use", acao: "escolher" };
-      if (e.type === "file") return { erro: "arquivo" };
+      if (e.type === "file") {
+        atual = e;
+        e.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        return { arquivo: true };
+      }
       atual = e;
       e.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       e.focus();
@@ -231,7 +288,7 @@
         return {};
       }
       if (e.select) e.select();
-      else getSelection().selectAllChildren(e);
+      else (e.ownerDocument?.defaultView ?? window).getSelection().selectAllChildren(e);
       return { digitar: true, senha: e.type === "password", vazio: !(e.value ?? e.textContent) };
     },
 
@@ -267,7 +324,13 @@
       const a = await achar("campo", nome, ms);
       if (a.erro) return a;
       let e = (atual = a.e);
-      const ler = (el) => (el.tagName === "SELECT" ? [el.value, norma(el.selectedOptions[0]?.label)] : [el.value ?? norma(el.innerText)]);
+      const ler = (el) => {
+        if (el.tagName === "SELECT") return [el.value, norma(el.selectedOptions[0]?.label)];
+        if (/^(checkbox|radio)$/.test(el.type) || /^(checkbox|radio|switch)$/.test(papelDe(el))) {
+          return [String(el.checked ?? el.getAttribute("aria-checked") === "true")];
+        }
+        return [el.value ?? norma(el.innerText)];
+      };
       return insistir(Math.max(0, ms - (performance.now() - t0)), (acabou) => {
         if (!e.isConnected) { const v = tentar("campo", nome); if (v.length !== 1) return acabou ? { erro: "nada" } : undefined; e = atual = v[0]; }
         const l = ler(e);
@@ -278,14 +341,14 @@
 
     // Depois de um envio barrado, o navegador põe o foco no primeiro campo inválido.
     invalido() {
-      const e = document.activeElement;
+      const e = ativo();
       return e?.form && !e.form.noValidate && e.validity?.valid === false ? `${rotulos(e)[0] ?? e.name}, ${e.validationMessage}` : null;
     },
     async barrado(nome, ms) {
       const a = await achar("campo", nome, ms);
       if (a.erro) return a;
       atual = a.e;
-      return { ok: !!this.invalido() && a.e === document.activeElement };
+      return { ok: !!this.invalido() && a.e === ativo() };
     },
     avisos: () => todos().filter((e) => e.matches("[role=alert],[role=status],h1") && visivel(e)).map((e) => norma(e.innerText)).filter(Boolean).join(" / "),
     destacar() {

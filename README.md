@@ -215,7 +215,8 @@ A prova foi conferida contra json-server, httpbin, Spring PetClinic e OWASP Juic
 - **Job ou fila** só se o efeito aparecer numa consulta. Use `ate: 30` para esperar.
 - **Não confere aparência.** O `responsivo` vê o que sai da tela, some ou é pequeno demais. Alinhamento e cor você vê no print.
 - **O `stress` é simples.** Acha erro sob uso simultâneo; não mede a capacidade da produção.
-- Não abre uma segunda aba, não faz upload e não entra em iframe.
+- Não abre uma segunda aba e não entra em iframe de outro domínio.
+- Upload de arquivo (`<input type="file">`) só aceita arquivos dentro da pasta do projeto ou do repositório.
 - Uma chamada de API espera no máximo 30 segundos.
 
 ## Licença

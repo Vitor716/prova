@@ -143,8 +143,8 @@ fn bloco(o: &Map<String, Value>, conferindo: bool, fim: &mut Fim) -> Res<Vec<Val
             return uso(format!("\"{k}\": não sei se é da resposta ou da tela. Use \"contem\":{{\"{k}\":…}} ou \"valor\":{{\"{k}\":…}}"));
         } else if !conferindo && *v == true {
             passos.push(um("marcar", json!(k)));
-        } else if !escalar(v) {
-            return uso(format!("\"{k}\": um campo da tela recebe texto, número{}", if conferindo { "" } else { " ou true para marcar" }));
+        } else if !(escalar(v) || (conferindo && v.is_boolean())) {
+            return uso(format!("\"{k}\": um campo da tela recebe texto, número{}", if conferindo { " ou true/false" } else { " ou true para marcar" }));
         } else {
             passos.push(um(if conferindo { "valor" } else { "preencher" }, um(k, v.clone())));
         }
@@ -225,13 +225,13 @@ pub fn abrir_todos(l: &[Value]) -> Res<Vec<Value>> {
 
 type Pares = Vec<(String, Value)>;
 
-fn soltar(contem: &Map<String, Value>, tela: bool) -> Option<Pares> {
-    (!contem.is_empty() && contem.iter().all(|(k, v)| !reservado(k) && (!tela || escalar(v)))).then(|| contem.clone().into_iter().collect())
+fn soltar(contem: &Map<String, Value>, tela: bool, booleano: bool) -> Option<Pares> {
+    (!contem.is_empty() && contem.iter().all(|(k, v)| !reservado(k) && (!tela || escalar(v) || (booleano && v.is_boolean())))).then(|| contem.clone().into_iter().collect())
 }
 fn fechar_conferencias(o: &Map<String, Value>, fim: Fim) -> Pares {
     o.iter()
         .filter(|(k, _)| *k != "api")
-        .flat_map(|(k, v)| match v.as_object().filter(|_| k == "contem" && fim == Fim::Api).and_then(|c| soltar(c, false)) {
+        .flat_map(|(k, v)| match v.as_object().filter(|_| k == "contem" && fim == Fim::Api).and_then(|c| soltar(c, false, false)) {
             Some(p) => p,
             None => vec![(k.clone(), v.clone())],
         })
@@ -263,7 +263,8 @@ fn fechar_passo(p: &Value, conferindo: bool, fim: Fim) -> Option<Pares> {
         "resposta" => fechar_conferencias(v.as_object()?, fim),
         "usar" if o.len() == 2 => vec![("usar".into(), json!(format!("{} como {}", v.as_str()?, o.get("como")?.as_str()?)))],
         "marcar" if v.as_str().is_some_and(|k| !reservado(k)) => vec![(v.as_str()?.into(), json!(true))],
-        "preencher" | "valor" => soltar(v.as_object()?, true).unwrap_or_else(|| vec![(acao.into(), v.clone())]),
+        "preencher" => soltar(v.as_object()?, true, false).unwrap_or_else(|| vec![(acao.into(), v.clone())]),
+        "valor" => soltar(v.as_object()?, true, true).unwrap_or_else(|| vec![(acao.into(), v.clone())]),
         _ => vec![(acao.into(), v.clone())],
     })
 }
@@ -502,7 +503,7 @@ mod testes {
             (json!([{"api": "POST /c", "corpo": "{quebrado"}]), json!([{"resposta": {"status": [400, 422]}}, {"api": "GET /c", "nao_contem": "x", "ate": 5}])),
             (json!([{"api": "POST /c", "formulario": {"a": "1"}, "cabecalhos": {"X": null}}]), json!([{"api": "POST /c", "corpo": {}, "status": 409}])),
             (json!([{"abrir": "/a"}, {"clicar": "Dismiss"}, {"preencher": {"css=#e": "1"}}, {"clicar": "Ok"}, {"clicar": "Sim"}]), json!([{"ver": "a"}, {"ver": "b"}, {"nao_ver": "c"}])),
-            (json!([{"preencher": {"A": "1", "B": "2"}}, {"escolher": {"C": "3"}}, {"marcar": "D"}]), json!([{"valor": {"A": "1"}}, {"barrado": "B"}])),
+            (json!([{"preencher": {"A": "1", "B": "2"}}, {"escolher": {"C": "3"}}, {"marcar": "D"}]), json!([{"valor": {"A": "1", "D": true, "E": false}}, {"barrado": "B"}])),
             (json!([{"preencher": {"status": "1"}}, {"marcar": "clicar"}]), json!([{"abrir": "/b"}, {"ver": "x"}])),
             (json!([{"usar": "cliente", "como": "B"}, {"usar": "cliente"}, {"api": "DELETE /c/1"}, {"guardar": {"id": "data.id"}}]), json!([{"resposta": {"nao_contem": {"a": 1}}}])),
         ] {

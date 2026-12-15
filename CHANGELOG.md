@@ -41,6 +41,9 @@ Outros:
 - Apagar o último cenário de uma regra agora limpa também baseline, `resultados.json`, prints e pontos em aberto no painel.
 - `com_repeticao` checa todas as conferências antes de repetir, `resposta` sem chamada prévia não vira `erro interno`, e login em várias etapas expande cabeçalhos do passo.
 - Workflow de publicação agora só cria a release depois que todos os sistemas passam nos testes e no clippy.
+- No Linux, a thread auxiliar que mantém o Chrome vivo agora encerra junto com o navegador, sem vazar em sessões longas de MCP.
+- O painel HTML diferencia visualmente falhas aceitas (`prova baseline --aceitar`) com a etiqueta `aceita por enquanto`.
+- `valor` agora confere caixas de marcar (`true`/`false`), campos de arquivo aceitam arquivos do projeto ou do repositório, e a tela alcança elementos em `iframe` do mesmo domínio.
 
 ## 0.3.0
 
